@@ -1,0 +1,123 @@
+"""HecRasBmi on HEC's Bald Eagle examples, run by HEC's Linux engine.
+
+1D: BaldEagle plan 01 (178 cross sections, bridges, a gated dam), about 3-8 s of solver time a day.
+2D: BaldEagleCrkMulti2D plan 03 with the breach off (18,066 cells), minutes a day: slow tests.
+"""
+
+from __future__ import annotations
+
+import numpy as np
+import pytest
+
+from hecras_bmi.units import FT3
+
+DAY = 86400.0
+WS = "cross_section_water_surface__elevation"
+Q = "cross_section_water__volume_flow_rate"
+XS_VOL = "cross_section_water__flow_volume"
+QB = "boundary_water__volume_flow_rate"
+B_VOL = "boundary_water__volume"
+
+
+def test_metadata_1d(make_bmi):
+    m = make_bmi("baldeagle-1d")
+    assert m.get_input_var_names() == (QB,)
+    assert m.get_time_units() == "s" and m.get_start_time() == 0.0
+    assert m.get_end_time() == 149 * 3600
+    assert m.get_time_step() == DAY
+    g = m.get_var_grid(WS)
+    assert m.get_grid_type(g) == "points" and m.get_grid_size(g) == 178
+    ids = m.object_ids(g)
+    assert ids[0] == "Bald Eagle/Loc Hav/138154.4" and len(set(ids)) == 178
+    x = m.get_grid_x(g, np.empty(178))
+    y = m.get_grid_y(g, np.empty(178))
+    assert np.isfinite(x).all() and np.isfinite(y).all()
+    # the boundary sits at the upstream cross section
+    gb = m.get_var_grid(QB)
+    assert m.object_ids(gb) == ["River: Bald Eagle  Reach: Loc Hav  RS: 138154.4"]
+    assert m.get_grid_x(gb, np.empty(1))[0] == pytest.approx(x[0])
+    # states are NaN until HEC-RAS has run; the input reads the plan's own flow
+    assert np.isnan(m.get_value_ptr(WS)).all()
+    assert m.get_value_ptr(QB)[0] == pytest.approx(m._boundaries[0].pairs[0][1] * FT3)
+
+
+def test_time_checks(make_bmi):
+    m = make_bmi("baldeagle-1d")
+    with pytest.raises(ValueError, match="whole hours"):
+        m.update_until(1800)
+    with pytest.raises(ValueError, match="past the plan's end"):
+        m.update_until(m.get_end_time() + 3600)
+    with pytest.raises(ValueError, match="already at"):
+        m.update_until(0)
+
+
+def test_daily_updates_match_one_window(make_bmi):
+    """Two days as two restarted windows against the same two days as one run."""
+    one = make_bmi("baldeagle-1d")
+    one.update_until(2 * DAY)
+    two = make_bmi("baldeagle-1d")
+    two.update()
+    day1_vol = two.get_value_ptr(XS_VOL + "_last_update").copy()
+    two.update()
+    assert two.get_current_time() == one.get_current_time() == 2 * DAY
+    assert len(two.windows) == 2
+    # restarts are close, not bit for bit (README: flows are kept in single precision in the restart file)
+    assert np.abs(two.get_value_ptr(WS) - one.get_value_ptr(WS)).max() < 0.005
+    q1 = one.get_value_ptr(Q)
+    assert np.abs(two.get_value_ptr(Q) - q1).max() < 0.005 * q1.max()
+    # volumes since the start are the sum of each update's, and agree with one window's
+    assert two.get_value_ptr(XS_VOL) == pytest.approx(day1_vol + two.get_value_ptr(XS_VOL + "_last_update"),
+                                                      rel=1e-12)
+    assert two.get_value_ptr(XS_VOL) == pytest.approx(one.get_value_ptr(XS_VOL), rel=1e-3)
+    # the boundary's water is the plan's hydrograph, integrated as HEC-RAS interpolates it
+    assert two.get_value_ptr(B_VOL)[0] == pytest.approx(one.get_value_ptr(B_VOL)[0], rel=1e-12)
+
+
+def test_set_flow_reaches_hec_ras(make_bmi):
+    m = make_bmi("baldeagle-1d")
+    m.update()                                   # day 1 on the plan's own hydrograph
+    m.set_value(QB, np.array([1000.0]))
+    taken = m.get_value_ptr(QB)[0]
+    # the .b file holds eight characters: 1000 m3 s-1 is 35314.67 cfs
+    assert taken == pytest.approx(1000.0, rel=1e-6) and taken != 1000.0
+    assert taken / FT3 == pytest.approx(35314.67, abs=1e-6)
+    for day in (2, 3):                           # held until set again
+        m.update()
+        assert m.get_value_ptr(B_VOL + "_last_update")[0] == pytest.approx(taken * DAY, rel=1e-12)
+        # the upstream cross section carries it (within the first node's own balance)
+        assert m.get_value_ptr(Q)[0] == pytest.approx(taken, rel=0.01)
+        assert m.get_value_ptr(XS_VOL + "_last_update")[0] == pytest.approx(taken * DAY, rel=0.01)
+
+
+def test_values_are_si(make_bmi):
+    m = make_bmi("baldeagle-1d", time_step=6 * 3600.0)
+    m.update()
+    assert m.get_current_time() == 6 * 3600
+    ws = m.get_value_ptr(WS)
+    # Bald Eagle Creek runs about 165-205 m above sea level (540-670 ft)
+    assert 150 < ws.min() and ws.max() < 210
+    assert np.isfinite(m.get_value_ptr("cross_section_channel_water_flow__speed")).all()
+
+
+@pytest.mark.slow
+def test_2d_two_hours(make_bmi):
+    m = make_bmi("baldeagle-2d", time_step=2 * 3600.0)
+    g = m.get_var_grid("cell_water__depth")
+    assert m.get_grid_type(g) == "unstructured"
+    assert m.get_grid_face_count(g) == 18066
+    assert m.get_var_location("cell_water__depth") == "face"
+    assert m.get_var_location("face_water_flow__normal_component_of_velocity") == "edge"
+    n_nodes = m.get_grid_node_count(g)
+    face_nodes = m.get_grid_face_nodes(g, np.empty(int(m.get_grid_nodes_per_face(g, np.empty(18066, int)).sum()), int))
+    assert 0 <= face_nodes.min() and face_nodes.max() < n_nodes
+    assert m.object_ids(m.get_var_grid(QB)) == ["2D: BaldEagleCr BCLine: Upstream Inflow"]
+
+    m.set_value(QB, np.array([500.0]))
+    m.update()
+    taken = m.get_value_ptr(QB)[0]
+    assert taken == pytest.approx(500.0, rel=1e-6)           # single precision in the plan HDF
+    assert m.get_value_ptr(B_VOL + "_last_update")[0] == pytest.approx(taken * 7200, rel=1e-12)
+    depth = m.get_value_ptr("cell_water__depth")
+    assert (depth >= 0).all() and (depth > 0).any()
+    assert np.isfinite(m.get_value_ptr("face_water_flow__normal_component_of_velocity")).all()
+    assert m.get_value_ptr("flow_area_water__volume")[0] > 0

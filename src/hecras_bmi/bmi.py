@@ -1,0 +1,445 @@
+"""HEC-RAS unsteady flow as a BMI 2.0 model, in SI units, stepped through HEC-RAS's own restart files.
+
+HEC-RAS has no library to step: its solver, ``RasUnsteady``, runs a plan from start to end. So each
+``update_until(t)`` is one run of HEC's unchanged solver over the window [now, t], started from the restart
+file the previous window wrote and writing one at t. The plan is preprocessed once by HEC-RAS (``.b##``,
+``.x##`` and ``.p##.tmp.hdf``); each window's files are written from those (``plan.py``).
+
+Values are read from the window's results at its end. Volumes are HEC-RAS's own: a cross section's flow volume
+is RAS's cumulative volume over the window, integrated at every computation step.
+"""
+
+from __future__ import annotations
+
+import os
+import re
+import shutil
+import tomllib
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+from pathlib import Path
+
+import h5py
+import numpy as np
+from bmipy import Bmi
+
+from . import geometry as G
+from .engine import Engine
+from .plan import Boundary, Window, flow_boundaries, fmt8, patch_b, patch_hdf, rst_name
+from .units import Units
+
+TS = "Results/Unsteady/Output/Output Blocks/Base Output/Unsteady Time Series"
+INPUT_FLOW = "boundary_water__volume_flow_rate"
+LAST_UPDATE = "_last_update"
+
+_INTERVAL = {"SEC": 1, "MIN": 60, "HOUR": 3600, "DAY": 86400, "WEEK": 604800}
+
+
+def _interval_seconds(s: str) -> int:
+    m = re.fullmatch(r"\s*(\d+)\s*([A-Z]+?)S?\s*", s.upper())
+    if not m or m.group(2) not in _INTERVAL:
+        raise ValueError(f"can't read HEC-RAS interval {s!r}")
+    return int(m.group(1)) * _INTERVAL[m.group(2)]
+
+
+def _attr(a, k: str) -> str:
+    v = a[k]
+    return (v.decode() if isinstance(v, bytes) else str(v)).strip()
+
+
+@dataclass
+class _Grid:
+    kind: str                 # "points" or "unstructured"
+    ids: list[str]            # one per node (points grids) or per face/cell (the mesh)
+    x: np.ndarray
+    y: np.ndarray
+    mesh: G.Mesh | None = None
+
+
+@dataclass
+class _Var:
+    grid: int
+    units: str
+    value: np.ndarray         # held in place: get_value_ptr hands it out
+    location: str = "node"
+
+
+class HecRasBmi(Bmi):
+    """HEC-RAS unsteady flow (1D, 2D, or both) under BMI 2.0.
+
+    ``initialize`` takes a preprocessed plan (``<project>.p##.tmp.hdf``, with its ``.b##`` and ``.x##`` beside
+    it), or a TOML file::
+
+        plan = "BaldEagle.p01.tmp.hdf"   # the preprocessed plan, relative to this file
+        engine = "/opt/hec-ras/7.0.1"   # HEC's Linux engine folder; default $HECRAS_ENGINE
+        runner = "auto"                 # native (Linux x86-64), docker, or auto
+        run_dir = "runs/a"              # where each window runs; default runs/<plan> beside the plan
+        time_step = 86400               # seconds per update(); default one day
+        threads = 1                     # solver threads
+
+    Time is in seconds since the plan's simulation start. Each update runs whole hours. Values are in SI:
+    m, m s-1, m3, m3 s-1, at the end of the last update. Before the first update, states are NaN: HEC-RAS
+    computes its initial conditions in the first run.
+    """
+
+    _name = "HEC-RAS unsteady flow (hecras-bmi)"
+
+    def __init__(self):
+        self._open = False
+        self._vars: dict[str, _Var] = {}
+        self._grids: list[_Grid] = []
+
+    # ------------------------------------------------------------------ setup
+    def initialize(self, config_file: str | None = None) -> None:
+        if config_file is None:
+            raise ValueError("initialize needs a preprocessed plan (.p##.tmp.hdf) or a TOML config")
+        cfg_path = Path(config_file).resolve()
+        cfg: dict = {}
+        if cfg_path.suffix.lower() == ".toml":
+            cfg = tomllib.loads(cfg_path.read_text())
+            plan_hdf = (cfg_path.parent / cfg["plan"]).resolve()
+        else:
+            plan_hdf = cfg_path
+        m = re.fullmatch(r"(.+)\.p(\d\d)\.tmp\.hdf", plan_hdf.name)
+        if not m:
+            raise ValueError(f"{plan_hdf.name}: expected a preprocessed plan named <project>.p##.tmp.hdf")
+        self.project, self.plan = m.group(1), m.group(2)
+        src = plan_hdf.parent
+        engine_path = cfg.get("engine") or os.environ.get("HECRAS_ENGINE")
+        if not engine_path:
+            raise ValueError("no HEC-RAS engine: set engine in the TOML or HECRAS_ENGINE")
+        if not Path(engine_path).is_absolute() and cfg:
+            engine_path = cfg_path.parent / engine_path
+        self.engine = Engine(engine_path, cfg.get("runner", "auto"), cfg.get("image", "rockylinux:8"),
+                             cfg.get("threads", 1))
+        base = cfg_path.parent if cfg else src
+        self.run_dir = (base / cfg.get("run_dir", f"runs/{self.project}.p{self.plan}")).resolve()
+
+        with h5py.File(plan_hdf, "r") as h:
+            pi = h["Plan Data/Plan Information"].attrs
+            geom_file = _attr(pi, "Geometry Filename")
+            self.geom = geom_file[-2:]
+            self.start_datetime = datetime.strptime(_attr(pi, "Simulation Start Time"), "%d%b%Y %H:%M:%S")
+            end = datetime.strptime(_attr(pi, "Simulation End Time"), "%d%b%Y %H:%M:%S")
+            self._output_interval = _interval_seconds(_attr(pi, "Base Output Interval"))
+            self.units = Units.of(_attr(h.attrs, "Units System"))
+            preprocessed = "GeomPreprocess" in h["Geometry"]
+        self._end = (end - self.start_datetime).total_seconds()
+        self._step = float(cfg.get("time_step", 86400.0))
+
+        # the working copy: every <project>.* file of the plan's folder
+        if self.run_dir.exists():
+            shutil.rmtree(self.run_dir)
+        self.run_dir.mkdir(parents=True)
+        for f in src.iterdir():
+            if f.is_file() and f.name.startswith(self.project + ".") and not f.name.startswith(self.project + ".io") \
+                    and f.suffix not in (".rst", ".log") and ".source." not in f.name:
+                shutil.copy2(f, self.run_dir / f.name)
+        self._tmp = self.run_dir / f"{self.project}.p{self.plan}.tmp.hdf"
+        self._bfile = self.run_dir / f"{self.project}.b{self.plan}"
+        if not self._bfile.exists():
+            raise FileNotFoundError(f"{self._bfile.name} missing beside the plan: preprocess the plan in HEC-RAS")
+        if not preprocessed:
+            # geometry tables (hydraulic property tables, 2D face and cell tables) from HEC's Linux preprocessor
+            self.engine.run(self.run_dir, self.project, self.plan, self.geom, program="RasGeomPreprocess")
+        self._source = self.run_dir / f"{self.project}.p{self.plan}.source.hdf"
+        shutil.copy2(self._tmp, self._source)
+        self._b_text = self._bfile.read_text(errors="replace")
+
+        self._boundaries: list[Boundary] = flow_boundaries(self._b_text, self._source)
+        self._set = np.full(len(self._boundaries), np.nan)   # held boundary flows, model units as written
+        with h5py.File(self._source, "r") as h:
+            self._xs = G.cross_sections(h, self.units.length)
+            self._mesh = G.mesh(h, self.units.length)
+        self._t = 0.0
+        self._restart: str | None = None
+        self.windows: list[dict] = []
+        self._define()
+        self._open = True
+
+    def _define(self) -> None:
+        u = self.units
+        g, v = self._grids, self._vars
+        nan = lambda n: np.full(n, np.nan)  # noqa: E731
+        if self._xs is not None:
+            k, n = len(g), len(self._xs.ids)
+            g.append(_Grid("points", self._xs.ids, self._xs.x, self._xs.y))
+            v["cross_section_water_surface__elevation"] = _Var(k, "m", nan(n))
+            v["cross_section_water__volume_flow_rate"] = _Var(k, "m3 s-1", nan(n))
+            v["cross_section_channel_water_flow__speed"] = _Var(k, "m s-1", nan(n))
+            v["cross_section_water__flow_volume"] = _Var(k, "m3", np.zeros(n))
+            v["cross_section_water__flow_volume" + LAST_UPDATE] = _Var(k, "m3", np.zeros(n))
+        if self._mesh is not None:
+            me = self._mesh
+            k = len(g)
+            ids = [f"{a}/{i}" for a, n in zip(me.areas, me.cell_count) for i in range(n)]
+            g.append(_Grid("unstructured", ids, me.node_x, me.node_y, me))
+            v["cell_water_surface__elevation"] = _Var(k, "m", nan(me.n_cells), "face")
+            v["cell_water__depth"] = _Var(k, "m", nan(me.n_cells), "face")
+            v["cell_land_surface__minimum_elevation"] = _Var(k, "m", me.cell_min_elevation.copy(), "face")
+            v["face_water_flow__normal_component_of_velocity"] = _Var(k, "m s-1", nan(me.n_faces), "edge")
+            k = len(g)
+            g.append(_Grid("points", list(me.areas), me.area_x, me.area_y))
+            v["flow_area_water__volume"] = _Var(k, "m3", nan(len(me.areas)))
+        if self._boundaries:
+            k, n = len(g), len(self._boundaries)
+            with h5py.File(self._source, "r") as h:
+                bx, by = G.boundary_points(h, [b.id for b in self._boundaries], self._xs, u.length)
+            g.append(_Grid("points", [b.id for b in self._boundaries], bx, by))
+            v[INPUT_FLOW] = _Var(k, "m3 s-1", np.array([b.value_at(0.0) * u.flow for b in self._boundaries]))
+            v["boundary_water__volume"] = _Var(k, "m3", np.zeros(n))
+            v["boundary_water__volume" + LAST_UPDATE] = _Var(k, "m3", np.zeros(n))
+
+    # ------------------------------------------------------------------- time
+    def update(self) -> None:
+        self.update_until(min(self._t + self._step, self._end))
+
+    def update_until(self, time: float) -> None:
+        self._check_open()
+        time = float(time)
+        if time <= self._t + 1e-6:
+            raise ValueError(f"update_until({time}): the model is already at {self._t} s")
+        if time > self._end + 1e-6:
+            raise ValueError(f"update_until({time}): past the plan's end, {self._end} s")
+        if abs(time / 3600 - round(time / 3600)) > 1e-9:
+            raise ValueError(f"update_until({time}): windows run whole hours from the plan's start")
+        if abs(time / self._output_interval - round(time / self._output_interval)) > 1e-9:
+            raise ValueError(f"update_until({time}): not on the plan's output interval ({self._output_interval} s)")
+        self._run_window(self._t, time)
+
+    def _run_window(self, t0: float, t1: float) -> None:
+        start = self.start_datetime + timedelta(seconds=t0)
+        end = self.start_datetime + timedelta(seconds=t1)
+        cb, ch = {}, {}
+        for b, q in zip(self._boundaries, self._set):
+            if np.isnan(q):
+                continue
+            if b.b_header:
+                cb[b.b_header] = q
+            if b.hdf_name:
+                ch[b.hdf_name] = q
+        w = Window(start, end, self.start_datetime, write_restart=True, restart_file=self._restart,
+                   constant_b=cb, constant_hdf=ch)
+        self._bfile.write_text(patch_b(self._b_text, w).replace("\r\n", "\n"))
+        shutil.copy2(self._source, self._tmp)
+        patch_hdf(self._tmp, w, source=self._source)
+        seconds = self.engine.run(self.run_dir, self.project, self.plan, self.geom)
+        self._read(t0, t1, end)
+        self._restart = rst_name(self.project, self.plan, end)
+        self.windows.append({"start": start, "end": end, "seconds": round(seconds, 3)})
+        self._t = t1
+
+    def _read(self, t0: float, t1: float, end: datetime) -> None:
+        u, v = self.units, self._vars
+        with h5py.File(self._tmp, "r") as h:
+            summary = h.get("Results/Unsteady/Summary")
+            sol = _attr(summary.attrs, "Solution") if summary is not None and "Solution" in summary.attrs else ""
+            if "Finished Successfully" not in sol:
+                raise RuntimeError(f"HEC-RAS window {t0}-{t1} s did not finish: {sol or 'no summary'}; "
+                                   f"see {self.run_dir}/compute_{self.plan}.log")
+            ts = h[TS]
+            last = ts["Time Date Stamp"][-1].decode().strip()
+            if datetime.strptime(last, "%d%b%Y %H:%M:%S") != end:
+                raise RuntimeError(f"HEC-RAS window ended at {last}, not {end:%d%b%Y %H:%M:%S}")
+            if self._xs is not None:
+                v["cross_section_water_surface__elevation"].value[:] = ts["Cross Sections/Water Surface"][-1] * u.length
+                v["cross_section_water__volume_flow_rate"].value[:] = ts["Cross Sections/Flow"][-1] * u.flow
+                v["cross_section_channel_water_flow__speed"].value[:] = ts["Cross Sections/Velocity Channel"][-1] * u.length
+                vol = ts["Cross Sections/Flow Volume Cumulative"][-1].astype(np.float64) * u.volume
+                v["cross_section_water__flow_volume" + LAST_UPDATE].value[:] = vol
+                v["cross_section_water__flow_volume"].value[:] += vol
+            if self._mesh is not None:
+                me = self._mesh
+                ws, fv, av = [], [], []
+                for a, n in zip(me.areas, me.cell_count):
+                    ga = ts[f"2D Flow Areas/{a}"]
+                    ws.append(ga["Water Surface"][-1, :n].astype(np.float64))
+                    fv.append(ga["Face Velocity"][-1].astype(np.float64))
+                    av.append(float(ga["Computations/Volume"][-1, 0]))
+                ws = np.concatenate(ws) * u.length
+                v["cell_water_surface__elevation"].value[:] = ws
+                v["cell_water__depth"].value[:] = np.maximum(ws - me.cell_min_elevation, 0.0)
+                v["face_water_flow__normal_component_of_velocity"].value[:] = np.concatenate(fv) * u.length
+                v["flow_area_water__volume"].value[:] = np.array(av) * u.storage
+        if self._boundaries:
+            h0, h1 = t0 / 3600, t1 / 3600
+            vol = np.array([(q * (h1 - h0) if not np.isnan(q) else b.volume(h0, h1)) * 3600 * u.flow
+                            for b, q in zip(self._boundaries, self._set)])
+            v["boundary_water__volume" + LAST_UPDATE].value[:] = vol
+            v["boundary_water__volume"].value[:] += vol
+            v[INPUT_FLOW].value[:] = [(q if not np.isnan(q) else b.value_at(h1)) * u.flow
+                                      for b, q in zip(self._boundaries, self._set)]
+
+    def get_current_time(self) -> float:
+        return self._t
+
+    def get_start_time(self) -> float:
+        return 0.0
+
+    def get_end_time(self) -> float:
+        return self._end
+
+    def get_time_step(self) -> float:
+        return self._step
+
+    def get_time_units(self) -> str:
+        return "s"
+
+    # ---------------------------------------------------------------- finish
+    def finalize(self) -> None:
+        self._open = False
+
+    def _check_open(self):
+        if not self._open:
+            raise RuntimeError("the model isn't initialized")
+
+    # -------------------------------------------------------------- metadata
+    def get_component_name(self) -> str:
+        return self._name
+
+    def get_output_var_names(self) -> tuple[str, ...]:
+        return tuple(self._vars)
+
+    def get_input_var_names(self) -> tuple[str, ...]:
+        return (INPUT_FLOW,) if INPUT_FLOW in self._vars else ()
+
+    def get_input_item_count(self) -> int:
+        return len(self.get_input_var_names())
+
+    def get_output_item_count(self) -> int:
+        return len(self._vars)
+
+    def _var(self, name: str) -> _Var:
+        try:
+            return self._vars[name]
+        except KeyError:
+            raise KeyError(f"no variable {name!r}") from None
+
+    def get_var_grid(self, name: str) -> int:
+        return self._var(name).grid
+
+    def get_var_units(self, name: str) -> str:
+        return self._var(name).units
+
+    def get_var_type(self, name: str) -> str:
+        return str(self._var(name).value.dtype)
+
+    def get_var_itemsize(self, name: str) -> int:
+        return self._var(name).value.itemsize
+
+    def get_var_nbytes(self, name: str) -> int:
+        return self._var(name).value.nbytes
+
+    def get_var_location(self, name: str) -> str:
+        return self._var(name).location
+
+    def object_ids(self, grid: int) -> list[str]:
+        """Each grid element's name: river/reach/station, area/cell, area name, or HEC-RAS's boundary name."""
+        return list(self._grids[grid].ids)
+
+    def get_object_index(self, name: str, object_id: str) -> int:
+        return self._grids[self.get_var_grid(name)].ids.index(object_id)
+
+    # ---------------------------------------------------------------- values
+    def get_value(self, name: str, dest: np.ndarray) -> np.ndarray:
+        dest[:] = self._var(name).value
+        return dest
+
+    def get_value_ptr(self, name: str) -> np.ndarray:
+        return self._var(name).value
+
+    def get_value_at_indices(self, name: str, dest: np.ndarray, inds: np.ndarray) -> np.ndarray:
+        dest[:] = self._var(name).value[np.asarray(inds, dtype=int)]
+        return dest
+
+    def set_value(self, name: str, src: np.ndarray) -> None:
+        self.set_value_at_indices(name, np.arange(self._var(name).value.size), src)
+
+    def set_value_at_indices(self, name: str, inds: np.ndarray, src: np.ndarray) -> None:
+        """Set an input; it holds from the next update until set again.
+
+        ``boundary_water__volume_flow_rate`` (m3 s-1) replaces the boundary's hydrograph with a constant flow
+        over each following update. HEC-RAS takes the flow as written in its files (eight characters in the
+        .b file, single precision in the plan HDF); reading the variable back gives that value, and
+        ``boundary_water__volume_last_update`` the water it put in.
+        """
+        self._check_open()
+        if name != INPUT_FLOW or name not in self._vars:
+            raise KeyError(f"{name!r} isn't an input; inputs are {self.get_input_var_names()}")
+        inds = np.atleast_1d(np.asarray(inds, dtype=int))
+        src = np.broadcast_to(np.asarray(src, dtype=np.float64), inds.shape)
+        if not np.all(np.isfinite(src)):
+            raise ValueError(f"{name}: values must be finite")
+        for i, q in zip(inds, src):
+            b = self._boundaries[i]
+            model = q / self.units.flow
+            if b.b_header:
+                model = float(fmt8(model))           # what the .b file holds
+            else:
+                model = float(np.float32(model))     # what the plan HDF holds
+            self._set[i] = model
+            self._vars[INPUT_FLOW].value[i] = model * self.units.flow
+
+    # ----------------------------------------------------------------- grids
+    def _grid(self, grid: int) -> _Grid:
+        return self._grids[grid]
+
+    def get_grid_type(self, grid: int) -> str:
+        return self._grid(grid).kind
+
+    def get_grid_rank(self, grid: int) -> int:
+        return 2
+
+    def get_grid_size(self, grid: int) -> int:
+        return len(self._grid(grid).x)
+
+    def get_grid_node_count(self, grid: int) -> int:
+        return len(self._grid(grid).x)
+
+    def get_grid_x(self, grid: int, x: np.ndarray) -> np.ndarray:
+        x[:] = self._grid(grid).x
+        return x
+
+    def get_grid_y(self, grid: int, y: np.ndarray) -> np.ndarray:
+        y[:] = self._grid(grid).y
+        return y
+
+    def get_grid_z(self, grid: int, z: np.ndarray) -> np.ndarray:
+        raise NotImplementedError("grids are 2D (x, y)")
+
+    def get_grid_shape(self, grid: int, shape: np.ndarray) -> np.ndarray:
+        raise NotImplementedError("no structured grids")
+
+    def get_grid_spacing(self, grid: int, spacing: np.ndarray) -> np.ndarray:
+        raise NotImplementedError("no uniform rectilinear grids")
+
+    def get_grid_origin(self, grid: int, origin: np.ndarray) -> np.ndarray:
+        raise NotImplementedError("no uniform rectilinear grids")
+
+    def _mesh_of(self, grid: int) -> G.Mesh:
+        m = self._grid(grid).mesh
+        if m is None:
+            raise NotImplementedError(f"grid {grid} is a points grid")
+        return m
+
+    def get_grid_edge_count(self, grid: int) -> int:
+        return self._mesh_of(grid).n_faces
+
+    def get_grid_face_count(self, grid: int) -> int:
+        return self._mesh_of(grid).n_cells
+
+    def get_grid_edge_nodes(self, grid: int, edge_nodes: np.ndarray) -> np.ndarray:
+        edge_nodes[:] = self._mesh_of(grid).edge_nodes.ravel()
+        return edge_nodes
+
+    def get_grid_face_edges(self, grid: int, face_edges: np.ndarray) -> np.ndarray:
+        face_edges[:] = np.concatenate(self._mesh_of(grid).face_edges)
+        return face_edges
+
+    def get_grid_face_nodes(self, grid: int, face_nodes: np.ndarray) -> np.ndarray:
+        face_nodes[:] = np.concatenate(self._mesh_of(grid).face_nodes)
+        return face_nodes
+
+    def get_grid_nodes_per_face(self, grid: int, nodes_per_face: np.ndarray) -> np.ndarray:
+        nodes_per_face[:] = [len(f) for f in self._mesh_of(grid).face_nodes]
+        return nodes_per_face
