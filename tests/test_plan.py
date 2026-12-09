@@ -1,0 +1,58 @@
+"""The .b patcher against HEC-RAS 7.0.1's own files for Bald Eagle Creek (HEC example data).
+
+base.b01: the full plan (18 Feb 00:00 to 24 Feb 05:00) as preprocessed by ras-commander on Windows.
+oracle_W.b01: Windows HEC-RAS with the plan window set to day 1 and "write IC file at end" on.
+oracle_R.b01: the same for day 2, starting from day 1's restart file.
+"""
+from datetime import datetime
+from pathlib import Path
+
+from hecras_bmi.plan import Window, patch_b, rst_name
+
+DATA = Path(__file__).parent / "data"
+ORIGIN = datetime(1999, 2, 18)
+# ras-commander turns detailed logging on in the base plan; the GUI-made files have it off.
+LOG_LINE = {"       T-3.4E+38 3.4E+38", "       F       0       0"}
+
+
+def lines(text: str) -> list[str]:
+    return text.replace("\r\n", "\n").split("\n")
+
+
+def read(name: str) -> str:
+    return (DATA / name).read_text(errors="replace")
+
+
+def test_restart_name_uses_2400_for_midnight():
+    assert rst_name("BaldEagle", "01", datetime(1999, 2, 19)) == "BaldEagle.p01.18FEB1999 2400.rst"
+    assert rst_name("BaldEagle", "01", datetime(1999, 2, 19, 5)) == "BaldEagle.p01.19FEB1999 0500.rst"
+
+
+def test_day_one_matches_windows():
+    got = lines(patch_b(read("base.b01"), Window(datetime(1999, 2, 18), datetime(1999, 2, 19), ORIGIN)))
+    ref = lines(read("oracle_W.b01"))
+    assert len(got) == len(ref)
+    diff = [(g, r) for g, r in zip(got, ref) if g != r]
+    assert all({g, r} <= LOG_LINE for g, r in diff), diff
+
+
+def test_day_two_matches_windows_outside_the_series():
+    w = Window(datetime(1999, 2, 19), datetime(1999, 2, 20), ORIGIN,
+               restart_file="BaldEagle.p01.19FEB1999 0000.rst")  # the name the GUI test used
+    got = lines(patch_b(read("base.b01"), w))
+    ref = lines(read("oracle_R.b01"))
+    assert len(got) == len(ref)
+    # Windows starts this flow file's hydrograph at each run's start (it replays day 1);
+    # the patcher continues the series, so only series lines may differ.
+    for g, r in zip(got, ref):
+        if g != r and not {g, r} <= LOG_LINE:
+            assert all(len(x) % 8 == 0 and x.strip()[:1].isdigit() for x in (g, r)), (g, r)
+
+
+def test_day_two_continues_the_hydrograph():
+    w = Window(datetime(1999, 2, 19), datetime(1999, 2, 20), ORIGIN)
+    got = lines(patch_b(read("base.b01"), w))
+    i = next(k for k, s in enumerate(got) if s.startswith("Upstream Flow Hydrograph"))
+    assert got[i + 1].strip() == "25"
+    # hour 24 of the full series becomes hour 0 of day 2
+    assert got[i + 2][:16] == "       0" + "34875.74"
