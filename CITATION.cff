@@ -1,0 +1,16 @@
+cff-version: 1.2.0
+message: "If you use hecras-bmi in your work, please cite it as below."
+title: "hecras-bmi: HEC-RAS unsteady flow through the Basic Model Interface, stepped through HEC-RAS's own restart files"
+type: software
+authors:
+  - family-names: Sommerlot
+    given-names: Andrew
+    affiliation: Northline Hydrology
+version: 0.1.0.dev0
+license: BSD-3-Clause
+repository-code: "https://github.com/northlinehydrology/hecras-bmi"
+keywords:
+  - HEC-RAS
+  - hydraulics
+  - Basic Model Interface
+  - model coupling

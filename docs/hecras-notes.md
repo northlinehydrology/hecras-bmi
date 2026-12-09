@@ -1,0 +1,72 @@
+# HEC-RAS behavior the wrapper relies on
+
+HEC-RAS is closed source, so these notes come from experiments on HEC-RAS 7.0.1 and from files written by HEC-RAS
+itself, not from source code. Each note says how it was found and, where one can hold it, which test checks it.
+A new HEC-RAS version is supported only after these have been checked again (COMPATIBILITY.md).
+
+## Running
+
+- **Three files run a plan.** HEC's Linux `RasUnsteady <project>.p##.tmp.hdf x##` reads the preprocessed plan HDF,
+  the boundary file `<project>.b##` and the geometry file `<project>.x##` (through `io.b`, `io.x` links), and writes
+  its results into the same `.tmp.hdf`. No other project file is needed (tried by running from only those three).
+- **Geometry tables.** The plan HDF needs the `Geometry/GeomPreprocess` group (hydraulic property tables, 2D cell
+  and face tables). HEC's Linux `RasGeomPreprocess` writes it, with the same arguments as `RasUnsteady`; the wrapper
+  runs it at `initialize` when it is missing.
+- **Preprocessing needs Windows once.** The `.b##`, `.x##` and `.tmp.hdf` come from Windows HEC-RAS (Compute, or
+  ras-commander's `RasPreprocess`). After that, every window is written by `plan.py` and run on Linux.
+- **The engine is x86-64 Linux.** It runs natively on Linux x86-64. On a Mac with Apple silicon it runs in a
+  `rockylinux:8` container through Docker and Rosetta. Wine (ras-commander's Docker images) does not: Docker hands
+  Wine to qemu, which fails on Wine's fixed memory mappings.
+- **Line endings.** The Linux engine needs LF line endings in `.b##` and `.x##`.
+
+## Where boundary series are read
+
+Tested by changing a boundary's series in only one of the two places and running a window
+(`work/exp/source_test*.py`, Dec 9, 2026):
+
+- **1D boundaries are read from the `.b##` file.** Doubling the Bald Eagle inflow in the `.b01` doubled the flow at
+  the upstream section; doubling it in the plan HDF only changed nothing.
+- **2D boundary lines are read from the plan HDF.** Setting the Bald Eagle 2D inflow line to 50,000 cfs in the plan
+  HDF's `Event Conditions/Unsteady/Boundary Conditions/Flow Hydrographs/2D: BaldEagleCr BCLine: Upstream Inflow` set
+  the inflow to 50,000 cfs.
+- **2D lines have a placeholder in the `.b##`.** It is written as `Upstream Flow Hydrograph - River: Fake River
+  Reach: Fake Reach RS: 100` with a constant series (`0 100 8760 100`), which the engine does not use.
+
+The wrapper writes each boundary where the engine reads it, and keeps the other copy in step.
+
+## The `.b##` file
+
+- Fixed-width ASCII in labelled sections. Series are (hour, value) pairs in 8-character fields, ten fields a line.
+  Full fields run together (`       034875.74`), as HEC-RAS writes them. A value set through the BMI is rounded to
+  what fits in eight characters (about seven significant digits); reading the input back gives that value
+  (`tests/test_bmi.py::test_set_flow_reaches_hec_ras`).
+- Hours count from the window's start. Midnight is written as `2400` of the day before
+  (`Start Date/Time = 18Feb1999 2400`).
+- The restart settings were read from Windows HEC-RAS's own `.b01` with the options set in its interface
+  (`tests/data/oracle_*.b01`); the day-1 file the patcher writes matches Windows' line for line except the
+  detailed-log line (`tests/test_plan.py`).
+- The plan HDF's 2D series are (day, value) pairs, single precision.
+
+## Restart files
+
+- Written at `Time to write IC` hours after the window's start, named `<project>.p##.<DDMMMYYYY> <HHMM>.rst` with
+  midnight as `2400` of the day before (`BaldEagle.p01.18FEB1999 2400.rst`).
+- 1D: one record per cross section, water surface as a double and flow as a single, with the previous step's water
+  surface and flow as singles. So a restarted window starts from flows rounded to about seven digits. Runs are
+  deterministic, and a 1e-7 nudge to those flows gives the same differences as a restart (`docs/restart-tests.md`).
+- 2D: restarts carry the cell state almost exactly; a 2D inflow line's split across its faces is the one piece found
+  not to carry exactly.
+- No restart is written at the plan's own end time.
+
+## Results
+
+- Results are in `Results/Unsteady/Output/Output Blocks/Base Output/Unsteady Time Series` of the `.tmp.hdf`, at the
+  plan's base output interval, from the window's start to its end. The last row is the window's end.
+- A restarted window's first row repeats the previous window's last instant, with velocities and some flows not
+  yet computed (zero).
+- `Cross Sections/Flow Volume Cumulative` is in cubic feet (US customary), RAS's own integral at every computation
+  step from the window's start. Over the Bald Eagle run it agrees with an hourly trapezoid of the flow within 0.02%.
+- 2D `Computations/Volume` is in acre-feet (US customary), single precision.
+- The root attribute `Units System` is `US Customary` in both examples. SI models (`SI Units`, metres and m3/s, with
+  2D volumes taken as 1000 m3) are handled but not yet tested.
+- `Results/Unsteady/Summary` has `Solution = "Unsteady Finished Successfully"` when the run completed.
