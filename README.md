@@ -1,0 +1,76 @@
+# hecras-bmi
+
+Exploratory work toward a Basic Model Interface for HEC-RAS: run HEC's own solver one window at a time
+(for Basin Ledger, a day), each window started from the last one's restart file. Nothing here is released.
+
+HEC-RAS is free to use but not open source. The solver stays HEC's binary, unchanged. This repository
+writes only the files around it: it patches a preprocessed plan's run window, restart settings and
+boundary series, then calls HEC's Linux `RasUnsteady`.
+
+## Restart test, Dec 9, 2026 (branch `restart-test`)
+
+Model: Bald Eagle Creek, HEC's 1D unsteady example (178 cross sections, 10 bridges, a gated inline
+dam; 18 Feb 1999 00:00 to 24 Feb 1999 05:00 at a 2-minute step, with a 50,000 cfs flood wave).
+
+Steps:
+
+1. **Preprocess once on Windows.** Windows HEC-RAS 7.0.1 in a Parallels Windows 11 ARM VM, through
+   ras-commander 0.126.0's `RasPreprocess`, writes the plan HDF (`.p01.tmp.hdf`), the boundary file
+   (`.b01`) and the geometry file (`.x01`). The VM's `RASGeomPreprocess.exe` failed with 0xC0000135
+   (a DLL not found), so the geometry tables were made on Linux instead (step 3). It took 47 s.
+2. **Get HEC's Linux engines without Windows.** `scripts/extract_linux_engine.py` unpacks them from
+   HEC's "HEC-RAS 7.0.1 with Linux" installer (InstallShield stream, then the MSI through msitools).
+3. **Run on the Mac.** HEC's Linux `RasGeomPreprocess` and `RasUnsteady` run in an x86_64 Rocky Linux 8
+   container under Rosetta (`scripts/rasunsteady.sh`). The whole plan solves in about 15 s.
+4. **Patch each day.** `hecras_bmi.plan` writes each window's `.b01` and plan HDF from the full-length
+   files. The format was read from Windows HEC-RAS's own output with the restart options set in its
+   files, and the day-1 file the patcher writes matches Windows' line for line (`tests/`).
+5. **Run the chain.** `scripts/restart_test.py` runs the plan unbroken, then as seven windows (six days
+   and five hours), each started from the previous window's restart file.
+   `scripts/compare_restart.py` compares them hour by hour at every cross section, bridge and the dam.
+
+Results (the daily chain against the unbroken run, hourly output, all 178 cross sections):
+
+| window | max \|dQ\| (cfs) | mean \|dQ\| (cfs) | max \|dWS\| (ft) | flow range (cfs) |
+|---|---|---|---|---|
+| day 0 (no restart) | 0.00 | 0.000 | 0.00000 | 1,236 to 34,876 |
+| day 1 | 3.26 | 0.163 | 0.00012 | 3,320 to 50,000 |
+| day 2 | 40.49 | 0.463 | 0.00098 | 7,854 to 42,909 |
+| day 3 | 14.15 | 0.420 | 0.00055 | 4,952 to 24,804 |
+| day 4 | 4.09 | 0.242 | 0.00043 | 2,190 to 13,470 |
+| day 5 | 3.30 | 0.169 | 0.00006 | 1,359 to 4,626 |
+| day 6 (5 h) | 2.68 | 0.162 | 0.00006 | 1,279 to 3,001 |
+
+- **Restarts are close, not bit for bit.**
+  - The first window is identical to the unbroken run.
+  - After a restart, water surfaces agree within 0.001 ft, which is float32 rounding at about 600 ft.
+  - Flows agree within 0.25% at the worst instant (40 cfs on the flood's recession) and within
+    0.5 cfs on average.
+  - The differences follow the flood wave and do not grow from day to day.
+  - Outlet volume over the run agrees within 0.0004%.
+  - Something in the solver's state is not carried exactly by the restart file; not yet identified.
+- **One output artifact.** The first output instant of a restarted window reports channel velocity as 0
+  at some sections. Take each shared instant from the earlier window.
+- **Cost.** About 3 s of solver time per day here (15.4 s unbroken for the whole run), plus about 0.8 s
+  per day to start the container. That is under Rosetta emulation; on x86 Linux it would be faster.
+- **One preprocessing per model.** Windows is needed once per model to write the three files. After
+  that, every window is patched and run on Linux.
+
+Open questions:
+
+- Which solver state a restart file drops. That decides whether the differences can be removed.
+- Whether `RasUnsteady` reads the boundary series from the `.b01` file or from the plan HDF. Both are
+  patched the same way here.
+- 2D areas, lateral inflows and the groundwater interflow boundary, which this model does not have.
+- The VM's Windows `RASGeomPreprocess.exe` failure (a missing DLL, probably a runtime library).
+
+## Layout
+
+- `src/hecras_bmi/plan.py`: the window, restart and series patcher for `.b##` and the plan HDF.
+- `scripts/extract_linux_engine.py`: HEC's Linux engines from the Windows installer.
+- `scripts/rasunsteady.sh`: runs HEC's Linux `RasGeomPreprocess`/`RasUnsteady` on a plan.
+- `scripts/preprocess.py`: ras-commander's Docker preprocessing. Its Wine image does not run on Apple
+  silicon: Docker hands Wine to qemu, which fails on Wine's fixed memory mappings.
+- `scripts/restart_test.py`, `scripts/compare_restart.py`: the test above.
+- `tests/`: the patcher against Windows HEC-RAS's own `.b01` files.
+- `work/` (not committed): HEC's example projects, installers, engines and run folders.
