@@ -29,7 +29,26 @@ Tested by changing a boundary's series in only one of the two places and running
 (`work/exp/source_test*.py`, Dec 9, 2026):
 
 - **1D boundaries are read from the `.b##` file**, upstream hydrographs and lateral inflows alike (in the linked
-  model, lateral inflows are in the `.b13` only, not in the plan HDF). Doubling the Bald Eagle inflow in the `.b01` doubled the flow at
+  model, lateral inflows are in the `.b13` only, not in the plan HDF). So are stage hydrographs, gate openings and
+  groundwater stages: shifting each in the `.b` alone moved the results (2.3 ft of water surface for +1 ft of
+  stage; 137 cfs of flow for +3 ft of groundwater stage; 12 ft of water surface for gates at 80%), and shifting
+  the plan HDF's copy alone moved nothing. Gates have no HDF copy (`scripts/read_source.py`).
+- **Stage and groundwater series in the `.b`.** A stage boundary is headed `Downstream Stage Hydrograph - River: ...`
+  (or `Upstream`). Groundwater interflows follow `Ground Water Interflows` and a count: each is a line of
+  location and Darcy terms (first and last cross section index, or a storage area index and 0; distance; K per
+  hour) and a `Ground Water Stage Time Series` with no name, so the location line tells them apart. Their HDF
+  copies (`Ground Water Inflows/River: ... RS: 10.3 to 9.9`, `SA: Upper Pond`) carry the names and are matched by
+  values.
+- **Groundwater interflow results** are under `Groundwater Interflow/<river reach RS from to, or storage area>/
+  Structure Variables` (`Flow`, `Stage GW`, then each cross section's share). Flow is positive from the river or
+  storage area into the ground: a groundwater stage 2 ft above Upper Pond gave -0.55 m3/s, 2 ft below +0.22.
+- **Gridded rain is read from the plan HDF**, not the DSS file named beside it (a run with the DSS file deleted was
+  identical). `Event Conditions/Meteorology/Precipitation` holds the raster (`Values`, stamps by rows, raster cells
+  by columns, depth per period ending at each `Timestamp`, in `Units`) and, per 2D area, each cell's and face's
+  raster cells and weights (`Cell Info` offset and count, `Cell Indexes`, `Cell Weights`; four each for Bald
+  Eagle's 2 km raster). Each cell's rain is the weighted sum: HEC-RAS's `Cell Cumulative Precipitation Depth`
+  matched it exactly. Rewritten as one raster column per cell with weight 1 (faces the mean of their two cells),
+  the run was bit-identical, so per-cell rain can be set there. Doubling the Bald Eagle inflow in the `.b01` doubled the flow at
   the upstream section; doubling it in the plan HDF only changed nothing.
 - **2D boundary lines are read from the plan HDF.** Setting the Bald Eagle 2D inflow line to 50,000 cfs in the plan
   HDF's `Event Conditions/Unsteady/Boundary Conditions/Flow Hydrographs/2D: BaldEagleCr BCLine: Upstream Inflow` set

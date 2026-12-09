@@ -10,6 +10,11 @@ First version, in development.
   the last update).
 - 2D flow areas as one unstructured grid: cell water surface and depth, face velocity, each area's volume.
 - Flow boundaries as an input (a constant flow over each update), with the water each put in.
+- Inputs for stage boundaries, gate openings, groundwater interflow (the groundwater stage, with the exchange
+  flow and volume as outputs) and rain on each 2D cell (plans with gridded rain), with each cell's rain and
+  infiltration over the last update as outputs.
+- The patcher cuts downstream and upstream stage hydrographs and groundwater stage series to the window; it had
+  left them whole.
 - Storage areas (water surface, volume, net inflow) and structures (flow, headwater and tailwater) for models
   linking 1D rivers to 2D and storage areas.
 - Lateral and uniform lateral inflows as flow boundaries.

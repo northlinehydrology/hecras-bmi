@@ -139,6 +139,21 @@ Three days at 30 s steps. Run through the BMI itself, once as a single window an
   series would not have been cut to the window; and it looked up gate series by line numbers taken before the
   file shrank. Both fixed, with tests.
 
+## Stage boundaries, groundwater interflow and rain
+
+Run the same way (`scripts/linked_test.py`, one window against daily windows):
+
+| Model | Daily vs one window |
+|---|---|
+| MixedFlow plan 02 (stage boundary downstream), 4 days | water surface within 0.00002 ft, flow within 0.002 cfs |
+| GroundwaterInterac plan 01 (interflow to two reaches and two ponds), 3 days | interflow within 0.0001 cfs, water surface within 0.00002 ft |
+| BaldEagleCrkMulti2D plan 06 (gridded rain, curve-number infiltration), first 2 days | 2D water surface within 0.0007 ft (99.9% bit-identical); each day's rain and infiltration per cell within 0.0000015 in; cell velocities within 0.003 ft/s |
+
+- Infiltration carries across a restart: each day's infiltration matches the unbroken run's to single precision.
+- In the rain model, ghost cells (the boundary cells past the 18,066 real ones, which the BMI leaves out) read 0
+  velocity at some outputs of a restarted run; real cells don't.
+- Two days run as one window in 333 s and as two in 342 s.
+
 ## Open questions
 
 - Why a 2D inflow line's per-face split changes on restart, and whether more cores behave as well.

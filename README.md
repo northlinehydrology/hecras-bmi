@@ -8,8 +8,9 @@ at a time alongside other models.
 Center (HEC).** It is named for HEC-RAS so that people looking for that model can find it, and it will be renamed
 if HEC asks. It contains no HEC software: you install HEC-RAS yourself, under HEC's terms.
 
-**Status:** in development, not released. Tested on HEC-RAS 7.0.1's Linux engine with three of HEC's Bald Eagle
-Creek examples (1D; 2D with an internal dam; and a 1D river linked to 2D and storage areas by lateral structures),
+**Status:** in development, not released. Tested on HEC-RAS 7.0.1's Linux engine with six of HEC's examples
+(Bald Eagle Creek in 1D; in 2D with an internal dam; as a 1D river linked to 2D and storage areas; in 2D with
+gridded rain and infiltration; a mixed-flow reach with a stage boundary; and the groundwater interflow example),
 on macOS (Apple silicon, through Docker) only (COMPATIBILITY.md).
 
 ## Why
@@ -30,6 +31,9 @@ closely (`docs/restart-tests.md`):
 - **2D:** 99.8% of cell water surfaces bit-identical; a few cells near the inflow line within 0.04 ft.
 - **1D linked to 2D and storage areas:** water surfaces within 0.002 ft in the river and 0.02 ft in the 2D areas
   and storage areas; each day's water through each lateral structure within 0.16%.
+- **Stage boundary and groundwater interflow (1D):** water surfaces within 0.00002 ft, interflows within 0.0001 cfs.
+- **2D with rain and infiltration:** water surfaces within 0.0007 ft; each day's rain and infiltration per cell to
+  single precision.
 
 ## How it works
 
@@ -111,6 +115,14 @@ keep_results = false            # keep each window's results HDF in run_dir/resu
 | `structure_headwater_surface__elevation`, `structure_tailwater_surface__elevation` | structures | m | |
 | `boundary_water__volume_flow_rate` | flow boundaries (points) | m3 s-1 | **input** and output |
 | `boundary_water__volume` (`_last_update`) | flow boundaries | m3 | water each boundary put in |
+| `boundary_water_surface__elevation` | stage boundaries (points) | m | **input** and output |
+| `structure_gate__opening_height` | gates (points, at their structure) | m | **input** and output |
+| `groundwater_interflow_water_table__elevation` | groundwater interflows (points) | m | **input** and output: the groundwater stage behind each |
+| `groundwater_interflow_water__volume_flow_rate` | groundwater interflows | m3 s-1 | HEC-RAS's Darcy flow; positive from the river or storage area into the ground |
+| `groundwater_interflow_water__volume` (`_last_update`) | groundwater interflows | m3 | the flow integrated over each output interval |
+| `atmosphere_water__precipitation_leq-volume_flux` | 2D cells | m s-1 | **input** and output, plans with gridded rain; NaN keeps a cell's own rain |
+| `cell_water__precipitation_depth` (`_last_update`) | 2D cells | m | rain each cell took, from HEC-RAS's cumulative depths |
+| `cell_water__infiltration_depth` (`_last_update`) | 2D cells | m | plans with infiltration |
 
 - **Grids.** Cross sections are points at the channel's centre (halfway between the bank stations). All 2D flow
   areas form one unstructured grid: nodes are HEC-RAS's face points, BMI faces are its cells, BMI edges its faces.
@@ -120,9 +132,17 @@ keep_results = false            # keep each window's results HDF in run_dir/resu
   74000`, `Connection/LockhavenTo190`), or HEC-RAS's own boundary name (`2D: BaldEagleCr BCLine: Upstream Inflow`,
   `River: Bald Eagle  Reach: Loc Hav  RS: 138154.4`).
 - **Inputs.** Flow boundaries are upstream and internal flow hydrographs, 2D boundary-line inflows, and point and
-  uniform lateral inflows. Setting one replaces its hydrograph with that flow, constant over each following update,
-  until set again. HEC-RAS takes the value as written in its files (eight characters in the `.b##`, single precision
-  in the plan HDF), and reading the input back gives that value, so the water booked is the water RAS took.
+  uniform lateral inflows; stage boundaries are stage hydrographs; gates are each gate's opening series; groundwater
+  interflows are the groundwater stage series HEC-RAS computes the exchange from; rain is each 2D cell's. Setting one
+  replaces its series with that value, constant over each following update, until set again. HEC-RAS takes the
+  value as written in its files (eight characters in the `.b##`, single precision in the plan HDF), and reading the
+  input back gives that value, so the water booked is the water RAS took. Gates are named by their structure
+  (`Inline Structures/Bald Eagle Loc Hav 81500/Gate #1`), interflows by HEC-RAS (`River: Fall River  Reach: Upper
+  Reach  RS: 10.3 to 9.9`, `SA: Upper Pond`) and placed midway along their reach or at the storage area.
+- **Rain.** Setting rain rewrites the plan's precipitation raster as one value per 2D cell, keeping every other
+  cell's rain as HEC-RAS spread it from the raster (with nothing changed, the rewrite runs bit-identical to the
+  original). Rain can only be set on plans that already have gridded precipitation: turn it on in HEC-RAS, with any
+  raster, before preprocessing.
 
 ## Limits
 
@@ -130,10 +150,12 @@ keep_results = false            # keep each window's results HDF in run_dir/resu
   the 1D example (Docker's start included), under a minute for the linked 1D/2D one, and minutes for the 18,000-cell
   2D one.
 - Restarts are close, not exact (above).
-- Inputs are flow boundaries only. Stage boundaries, gate openings, groundwater interflow and gridded rain on 2D
-  areas aren't settable yet. Untested: SI-unit models, HEC-RAS 6.x engines, Windows, Linux x86-64 natively.
+- Not settable yet: rating curves and normal depth, rules, internal stage and flow boundaries, gridded
+  evapotranspiration and wind, and rain on plans without gridded rain. Untested: 2D boundary-line stage
+  hydrographs, SI-unit models, HEC-RAS 6.x engines, Windows, Linux x86-64 natively.
 - Structure flows are rates at the window's end. HEC-RAS keeps no cumulative volume for structures, so none is
-  offered.
+  offered; groundwater interflow volumes are the flow integrated at the plan's output interval, not at each
+  computation step.
 - No `mark()` yet: volumes come since the start and over the last update.
 
 ## Tests
@@ -141,12 +163,13 @@ keep_results = false            # keep each window's results HDF in run_dir/resu
 ```bash
 uv sync
 uv run pytest                                # unit tests; engine tests where the engine and models are present
-HECRAS_BMI_SLOW=1 uv run pytest              # and the 2D model
-uv run python tools/bmi_conformance.py baldeagle-1d    # CSDMS's BMI tests (also baldeagle-2d, baldeagle-1d2d)
+HECRAS_BMI_SLOW=1 uv run pytest              # and the 2D models
+uv run python tools/bmi_conformance.py baldeagle-1d    # CSDMS's BMI tests (or any other staged model)
 ```
 
 Tests that run HEC-RAS need the engine (`HECRAS_ENGINE`, default `work/engines/7.0.1`) and HEC's example models
 staged by `tools/stage_model.py` into `HECRAS_BMI_MODELS` (default `work/models`); without them they are skipped.
+The staged names and plans are listed in `tools/stage_model.py`.
 Neither is in this repository.
 
 ## Layout
@@ -155,7 +178,8 @@ Neither is in this repository.
   HEC's Linux engine), `geometry.py` (grids), `units.py`.
 - `tools/`: staging a model, the conformance tests.
 - `scripts/`: the restart tests (`linked_test.py` runs any staged model unbroken and daily through the BMI and
-  compares every result series) and the Linux engine's extraction (`docs/restart-tests.md`).
+  compares every result series), `read_source.py` (which file the engine reads each boundary from) and the Linux
+  engine's extraction (`docs/restart-tests.md`).
 - `docs/`: HEC-RAS notes, restart tests.
 
 ## License
