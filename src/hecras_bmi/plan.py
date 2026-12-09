@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import math
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -145,6 +145,9 @@ class Window:
     origin: datetime  # start of the plan's full simulation (hour 0 of the source series)
     write_restart: bool = True
     restart_file: str | None = None  # read initial conditions from this restart file
+    # series held constant over the window, in the model's units: .b header line -> value, HDF name -> value
+    constant_b: dict[str, float] = field(default_factory=dict)
+    constant_hdf: dict[str, float] = field(default_factory=dict)
 
 
 def patch_b(text: str, w: Window) -> str:
@@ -159,7 +162,12 @@ def patch_b(text: str, w: Window) -> str:
         tokens = []
         for line in lines[s.count_idx + 1: s.count_idx + 1 + s.data_lines]:
             tokens += _fields(line)
-        pairs = _slice_pairs(tokens[: 2 * s.n], h0, h1)
+        header = lines[s.count_idx - 1].strip()
+        if header in w.constant_b:
+            v = fmt8(w.constant_b[header])
+            pairs = [(0.0, v), (h1 - h0, v)]
+        else:
+            pairs = _slice_pairs(tokens[: 2 * s.n], h0, h1)
         lines[s.count_idx] = str(len(pairs)).rjust(W)
         lines[s.count_idx + 1: s.count_idx + 1 + s.data_lines] = _format_pairs(pairs)
         new_lengths[s.count_idx] = len(pairs)
@@ -237,8 +245,12 @@ def patch_hdf(path: Path, w: Window, source: Path | None = None) -> None:
             full = (src["Event Conditions/Unsteady/Boundary Conditions"][name] if src else ds)[()]
             if full.ndim != 2 or full.shape[1] != 2:
                 continue
-            pts = window_pairs([(float(t), float(v)) for t, v in full], d0, d1)
-            keep = np.array([(t - d0, v) for t, v, _ in pts], dtype=np.float64)
+            if name.split("/")[-1] in w.constant_hdf:
+                v = w.constant_hdf[name.split("/")[-1]]
+                keep = np.array([(0.0, v), (d1 - d0, v)], dtype=np.float64)
+            else:
+                pts = window_pairs([(float(t), float(v)) for t, v in full], d0, d1)
+                keep = np.array([(t - d0, v) for t, v, _ in pts], dtype=np.float64)
             attrs = dict(ds.attrs)
             del bc[name]
             nd = bc.create_dataset(name, data=keep.astype(full.dtype), maxshape=(None, full.shape[1]),
@@ -249,3 +261,84 @@ def patch_hdf(path: Path, w: Window, source: Path | None = None) -> None:
             nd.attrs["End Date"] = np.bytes_(ras_date(w.end))
     if src:
         src.close()
+
+
+# ---------------------------------------------------------------- flow boundaries
+
+FLOW_KINDS = ("Upstream Flow Hydrograph", "Flow Hydrograph", "Lateral Inflow Hydrograph", "Uniform Lateral Inflow")
+
+
+@dataclass
+class Boundary:
+    """A flow boundary: where the engine reads it (its .b header, its plan-HDF dataset, or both) and its series."""
+    b_header: str | None
+    hdf_name: str | None
+    pairs: list[tuple[float, float]]   # (hours from the plan's start, flow in model units)
+
+    @property
+    def id(self) -> str:
+        if self.hdf_name:
+            return self.hdf_name
+        return self.b_header.split(" - ", 1)[-1].strip()
+
+    def value_at(self, hour: float) -> float:
+        return float(np.interp(hour, [t for t, _ in self.pairs], [q for _, q in self.pairs]))
+
+    def volume(self, h0: float, h1: float) -> float:
+        """Integral of the series (linear between points, held past its ends) over [h0, h1], in flow x hours."""
+        pts = window_pairs(self.pairs, h0, h1)
+        t = np.array([p[0] for p in pts])
+        q = np.array([p[1] for p in pts])
+        return float(np.sum((q[1:] + q[:-1]) / 2 * np.diff(t)))
+
+
+PLACEHOLDER = "River: Fake River"  # HEC-RAS's stand-in .b entry for a 2D boundary line, whose series is in the HDF
+
+
+def flow_boundaries(b_text: str, hdf_path: Path | None = None) -> list[Boundary]:
+    """The plan's flow boundaries, each with where RasUnsteady reads it.
+
+    Tested on 7.0.1: a 1D boundary's series is read from the .b file (a change made only in the plan HDF has no
+    effect); a 2D boundary line's series is read from the plan HDF, and the .b holds a placeholder for it
+    ("River: Fake River", a constant). A .b series is matched to its HDF copy by its values, so both can be kept
+    in step and the boundary takes HEC-RAS's own name.
+    """
+    lines = b_text.replace("\r\n", "\n").split("\n")
+    out = []
+    for s in find_series(lines):
+        header = lines[s.count_idx - 1].strip()
+        if not header.startswith(FLOW_KINDS) or PLACEHOLDER in header:
+            continue
+        tokens = []
+        for line in lines[s.count_idx + 1: s.count_idx + 1 + s.data_lines]:
+            tokens += _fields(line)
+        pairs = [(float(tokens[k]), float(tokens[k + 1])) for k in range(0, 2 * s.n, 2)]
+        out.append(Boundary(header, None, pairs))
+    if hdf_path is None:
+        return out
+    cands = {}
+    with h5py.File(hdf_path, "r") as h:
+        g = h.get("Event Conditions/Unsteady/Boundary Conditions")
+        if g is not None:
+            for grp in g:
+                if "Flow Hydrograph" not in grp and "Inflow" not in grp:
+                    continue
+                for name, ds in g[grp].items():
+                    a = ds[()]
+                    if a.ndim == 2 and a.shape[1] == 2:
+                        cands[name] = a.astype(np.float64)
+    used = set()
+    for b in out:
+        t = np.array([p[0] for p in b.pairs])
+        v = np.array([p[1] for p in b.pairs])
+        for name, a in cands.items():
+            if name in used or len(a) != len(t):
+                continue
+            if np.allclose(a[:, 0] * 24, t, atol=1e-3) and np.allclose(a[:, 1], v, rtol=1e-4, atol=1e-3):
+                b.hdf_name = name
+                used.add(name)
+                break
+    for name, a in cands.items():
+        if name not in used:
+            out.append(Boundary(None, name, [(float(d) * 24, float(q)) for d, q in a]))
+    return out

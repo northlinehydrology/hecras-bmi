@@ -7,6 +7,8 @@ oracle_R.b01: the same for day 2, starting from day 1's restart file.
 from datetime import datetime
 from pathlib import Path
 
+import pytest
+
 from hecras_bmi.plan import Window, patch_b, rst_name
 
 DATA = Path(__file__).parent / "data"
@@ -70,3 +72,23 @@ def test_window_pairs_interpolates_edges():
     assert window_pairs([(0, 100), (8760, 100)], 24, 48) == [(24, 100.0, False), (48, 100.0, False)]
     # points on an edge are copied as they are
     assert window_pairs([(0, 0), (1, 10), (2, 20)], 1, 1.5) == [(1, 10, True), (1.5, 15.0, False)]
+
+
+def test_constant_series_in_b():
+    from hecras_bmi.plan import Window, patch_b
+    w = Window(datetime(1999, 2, 19), datetime(1999, 2, 20), datetime(1999, 2, 18),
+               constant_b={"Upstream Flow Hydrograph - River: Bald Eagle  Reach: Loc Hav  RS: 138154.4": 1234.5678})
+    lines = patch_b(read("base.b01"), w).split("\r\n")
+    i = next(k for k, l in enumerate(lines) if l.startswith("Upstream Flow Hydrograph"))
+    assert lines[i + 1] == "       2"
+    assert lines[i + 2] == "       0" + "1234.568" + "      24" + "1234.568"  # full 8-character fields touch
+
+
+def test_flow_boundaries_1d():
+    from hecras_bmi.plan import flow_boundaries
+    (b,) = flow_boundaries(read("base.b01"))
+    assert b.id == "River: Bald Eagle  Reach: Loc Hav  RS: 138154.4"
+    assert b.b_header is not None and b.hdf_name is None
+    # volume of a linear series: trapezoids between points, in flow x hours
+    t0, t1 = b.pairs[0][0], b.pairs[2][0]
+    assert b.volume(t0, t1) == pytest.approx((b.pairs[0][1] + 2 * b.pairs[1][1] + b.pairs[2][1]) / 2)
