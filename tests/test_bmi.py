@@ -2,6 +2,7 @@
 
 1D: BaldEagle plan 01 (178 cross sections, bridges, a gated dam), about 3-8 s of solver time a day.
 2D: BaldEagleCrkMulti2D plan 03 with the breach off (18,066 cells), minutes a day: slow tests.
+1D/2D: the same project's plan 13 with its breaches off (a river linked to 2D and storage areas), seconds a window.
 """
 
 from __future__ import annotations
@@ -121,3 +122,27 @@ def test_2d_two_hours(make_bmi):
     assert (depth >= 0).all() and (depth > 0).any()
     assert np.isfinite(m.get_value_ptr("face_water_flow__normal_component_of_velocity")).all()
     assert m.get_value_ptr("flow_area_water__volume")[0] > 0
+
+
+def test_linked_1d_2d(make_bmi):
+    """HEC's 'PMF with Multi 2D Areas' plan (breaches off): a 1D river joined to three 2D areas and three storage
+    areas by eleven lateral structures, with point and uniform lateral inflows."""
+    m = make_bmi("baldeagle-1d2d", time_step=6 * 3600.0)
+    sa = m.get_var_grid("storage_area_water__volume")
+    assert m.object_ids(sa) == ["190", "195", "255"]
+    st = m.object_ids(m.get_var_grid("structure_water__volume_flow_rate"))
+    assert "Lateral Structures/Bald Eagle Cr. Lock Haven 74000" in st         # river to 2D area 194
+    assert "Connection/LockhavenTo190" in st                                   # 2D area to storage area
+    assert m.object_ids(m.get_var_grid("flow_area_water__volume")) == ["193", "194", "LockHaven"]
+    ids = m.object_ids(m.get_var_grid(QB))
+    assert len(ids) == 8                                                       # upstream, 4 point and 3 uniform laterals
+    k = ids.index("River: Bald Eagle Cr.  Reach: Lock Haven  RS: 1 to -897")
+    m.set_value_at_indices(QB, np.array([k]), np.array([200.0]))
+    m.update()
+    assert m.get_value_ptr(B_VOL + "_last_update")[k] == pytest.approx(m.get_value_ptr(QB)[k] * 6 * 3600, rel=1e-12)
+    for name in ("storage_area_water_surface__elevation", "storage_area_water__volume",
+                 "structure_water__volume_flow_rate", "structure_headwater_surface__elevation",
+                 "cell_water__depth", "cross_section_water_surface__elevation"):
+        assert np.isfinite(m.get_value_ptr(name)).all(), name
+    # the run folder doesn't fill with HEC-RAS's detailed log (over 100 MB a window for this model)
+    assert not any(f.stat().st_size > 50e6 for f in m.run_dir.iterdir())

@@ -2,20 +2,27 @@
 
     uv run python tools/stage_model.py <preprocessed folder> <project> <plan ##> <out folder>
 
+With HECRAS_ENGINE set, the staged plan also gets its geometry tables from HEC's Linux RasGeomPreprocess, so
+initialize doesn't build them on every run (minutes for a 1D/2D model).
+
 A plan preprocessed by HEC-RAS on Windows (ras-commander's RasPreprocess, or Compute with "Write
 preprocessed files") leaves <project>.p##.tmp.hdf, <project>.b## and <project>.x## beside the project.
 Those three are all RasUnsteady reads. The tests look for staged models in $HECRAS_BMI_MODELS
-(default work/models): baldeagle-1d (HEC's BaldEagle example, plan 01) and baldeagle-2d
-(HEC's BaldEagleCrkMulti2D example, plan 03, dam breach off).
+(default work/models): baldeagle-1d (HEC's BaldEagle example, plan 01), baldeagle-2d (HEC's
+BaldEagleCrkMulti2D example, plan 03, dam breach off) and baldeagle-1d2d (the same project, plan 13,
+both breaches off).
 """
 
 from __future__ import annotations
 
+import os
 import shutil
 import sys
 from pathlib import Path
 
 import h5py
+
+from hecras_bmi.engine import Engine
 
 
 def stage(src: Path, project: str, plan: str, out: Path) -> list[Path]:
@@ -26,6 +33,11 @@ def stage(src: Path, project: str, plan: str, out: Path) -> list[Path]:
     files = [hdf, src / f"{project}.b{plan}", src / f"{project}.x{geom}"]
     for f in files:
         shutil.copy2(f, out / f.name)
+    with h5py.File(out / hdf.name, "r") as h:
+        has_tables = "GeomPreprocess" in h["Geometry"]
+    if not has_tables and os.environ.get("HECRAS_ENGINE"):
+        Engine(os.environ["HECRAS_ENGINE"]).run(out, project, plan, geom, program="RasGeomPreprocess")
+        (out / f"geompre_{plan}.log").unlink(missing_ok=True)
     return [out / f.name for f in files]
 
 
