@@ -21,3 +21,4 @@ First version, in development.
 - HEC-RAS's detailed computation log off in each window (over 100 MB a window for a linked model).
 - `keep_results`, to keep each window's results.
 - HEC's Linux engine run natively on Linux x86-64 or through Docker elsewhere.
+- `tools/fetch_zip_members.py`: one model's files out of a large remote zip (FEMA's BLE models) by Range requests.
