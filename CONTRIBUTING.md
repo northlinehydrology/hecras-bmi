@@ -39,6 +39,13 @@ uv run python tools/bmi_conformance.py baldeagle-1d
 Tests that run HEC-RAS need HEC's Linux engine and the staged example models (README, Tests). CI runs the tests that
 need neither, on Linux, macOS and Windows.
 
+## Releasing
+
+A release sets the version in `pyproject.toml`, `src/hecras_bmi/__init__.py` and `CITATION.cff`, turns
+`## Unreleased` in `CHANGELOG.md` into `## <version> (<date>)`, and pushes a tag `v<version>`. The publish
+workflow checks the four agree, builds and checks the wheel on Linux, macOS and Windows, sends it to PyPI by trusted
+publishing, and makes a GitHub release from the changelog's section, which Zenodo archives with a DOI.
+
 ## Conduct
 
 Everyone taking part follows the [code of conduct](CODE_OF_CONDUCT.md).
