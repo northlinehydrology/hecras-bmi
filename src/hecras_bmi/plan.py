@@ -83,7 +83,8 @@ def find_series(lines: list[str]) -> list[Series]:
                 out.append(s)
                 j = s.count_idx + 1 + s.data_lines
         elif re.match(r"^(Upstream Flow Hydrograph|Stage Hydrograph|Flow Hydrograph|Lateral Inflow Hydrograph"
-                      r"|Uniform Lateral Inflow|Stage and Flow Hydrograph|Groundwater Interflow)", line):
+                      r"|Lateral Inflow Time Series|Uniform Lateral Inflow|Stage and Flow Hydrograph"
+                      r"|Groundwater Interflow)", line):
             out.append(_series_after(lines, i, 0))
     return out
 
@@ -127,8 +128,7 @@ def _slice_pairs(tokens: list[str], h0: float, h1: float) -> list[tuple[float, s
 
 
 def _hour_field(h: float) -> str:
-    s = f"{int(round(h))}" if abs(h - round(h)) < 1e-9 else f"{h:g}"
-    return s.rjust(W)
+    return fmt8(h)  # HEC's own style: 0, 24, .25, 1.25
 
 
 def _format_pairs(pairs: list[tuple[float, str]]) -> list[str]:
@@ -148,6 +148,9 @@ class Window:
     # series held constant over the window, in the model's units: .b header line -> value, HDF name -> value
     constant_b: dict[str, float] = field(default_factory=dict)
     constant_hdf: dict[str, float] = field(default_factory=dict)
+    # HEC-RAS's detailed computation log (.bco##): off unless asked for. ras-commander's preprocessing turns it
+    # on, and for a 1D/2D model it is over 100 MB a window.
+    detailed_log: bool = False
 
 
 def patch_b(text: str, w: Window) -> str:
@@ -157,7 +160,7 @@ def patch_b(text: str, w: Window) -> str:
 
     # series first (line counts change), from the bottom up so indices stay valid
     series = sorted(find_series(lines), key=lambda s: s.count_idx, reverse=True)
-    new_lengths = {}
+    gate_lengths = []
     for s in series:
         tokens = []
         for line in lines[s.count_idx + 1: s.count_idx + 1 + s.data_lines]:
@@ -170,15 +173,14 @@ def patch_b(text: str, w: Window) -> str:
             pairs = _slice_pairs(tokens[: 2 * s.n], h0, h1)
         lines[s.count_idx] = str(len(pairs)).rjust(W)
         lines[s.count_idx + 1: s.count_idx + 1 + s.data_lines] = _format_pairs(pairs)
-        new_lengths[s.count_idx] = len(pairs)
+        if lines[s.count_idx - 1].startswith("Gate:"):
+            gate_lengths.append(len(pairs))
 
     for i, line in enumerate(lines):
         if line.startswith("Number of Gate Groups"):
             f = lines[i + 1].split()
             if int(f[0]) > 0:
-                gate_n = [n for idx, n in new_lengths.items()
-                          if any(lines[k].startswith("Gate:") for k in range(max(0, idx - 1), idx))]
-                f[1] = str(max(gate_n)) if gate_n else f[1]
+                f[1] = str(max(gate_lengths)) if gate_lengths else f[1]
                 lines[i + 1] = "".join(x.rjust(W) for x in f)
             break
 
@@ -193,6 +195,10 @@ def patch_b(text: str, w: Window) -> str:
                 i += 1
             if w.write_restart:
                 out.append(f"  Time to write IC      = {f'{h1 - h0:g}.'.rjust(W)}{'0'.rjust(W)}")
+        elif line.startswith("Log File Information") and i + 1 < len(lines):
+            out.append(line)
+            i += 1
+            out.append(lines[i] if w.detailed_log else "       F       0       0")
         elif line.startswith("  Start Date/Time"):
             out.append(f"  Start Date/Time       = {ras_date(w.start)}")
         elif line.startswith("  End Date/Time"):
@@ -265,7 +271,8 @@ def patch_hdf(path: Path, w: Window, source: Path | None = None) -> None:
 
 # ---------------------------------------------------------------- flow boundaries
 
-FLOW_KINDS = ("Upstream Flow Hydrograph", "Flow Hydrograph", "Lateral Inflow Hydrograph", "Uniform Lateral Inflow")
+FLOW_KINDS = ("Upstream Flow Hydrograph", "Flow Hydrograph", "Lateral Inflow Hydrograph", "Lateral Inflow Time Series",
+              "Uniform Lateral Inflow")
 
 
 @dataclass

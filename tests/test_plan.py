@@ -13,7 +13,8 @@ from hecras_bmi.plan import Window, patch_b, rst_name
 
 DATA = Path(__file__).parent / "data"
 ORIGIN = datetime(1999, 2, 18)
-# ras-commander turns detailed logging on in the base plan; the GUI-made files have it off.
+# ras-commander turns detailed logging on in the base plan; the GUI-made files have it off, as the patcher
+# writes it unless asked (Window.detailed_log).
 LOG_LINE = {"       T-3.4E+38 3.4E+38", "       F       0       0"}
 
 
@@ -33,9 +34,7 @@ def test_restart_name_uses_2400_for_midnight():
 def test_day_one_matches_windows():
     got = lines(patch_b(read("base.b01"), Window(datetime(1999, 2, 18), datetime(1999, 2, 19), ORIGIN)))
     ref = lines(read("oracle_W.b01"))
-    assert len(got) == len(ref)
-    diff = [(g, r) for g, r in zip(got, ref) if g != r]
-    assert all({g, r} <= LOG_LINE for g, r in diff), diff
+    assert got == ref  # line for line, the detailed-log line included
 
 
 def test_day_two_matches_windows_outside_the_series():
