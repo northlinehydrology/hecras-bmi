@@ -159,3 +159,71 @@ def boundary_points(h: h5py.File, ids: list[str], xs: CrossSections | None, leng
         x.append(pt[0])
         y.append(pt[1])
     return np.array(x) * length, np.array(y) * length
+
+
+@dataclass
+class Points:
+    """Named points: storage areas (at their polygon's centroid) or structures (at their centreline's middle)."""
+    ids: list[str]
+    x: np.ndarray
+    y: np.ndarray
+    groups: list[str] = field(default_factory=list)   # structures: candidate result groups, "|"-separated
+
+
+def storage_areas(h: h5py.File, length: float) -> Points | None:
+    g = h.get("Geometry/Storage Areas")
+    if g is None or "Attributes" not in g or len(g["Attributes"]) == 0:
+        return None
+    info = g["Polygon Info"][()]
+    pts = g["Polygon Points"][()]
+    names, xs, ys = [], [], []
+    for k, row in enumerate(g["Attributes"][()]):
+        p = pts[info[k][0]: info[k][0] + info[k][1]].astype(np.float64)
+        names.append(_s(row["Name"]))
+        xs.append(p[:, 0].mean())
+        ys.append(p[:, 1].mean())
+    return Points(names, np.array(xs) * length, np.array(ys) * length)
+
+
+_STRUCT_GROUP = {"Lateral": "Lateral Structures", "Inline": "Inline Structures", "Bridge": "Bridges",
+                 "Culvert": "Culverts"}
+
+
+def structures(h: h5py.File, xs: CrossSections | None, length: float) -> Points | None:
+    """Lateral and inline structures, bridges, culverts and storage area / 2D connections."""
+    g = h.get("Geometry/Structures")
+    if g is None or "Attributes" not in g or len(g["Attributes"]) == 0:
+        return None
+    a = g["Attributes"][()]
+    info = g["Centerline Info"][()] if "Centerline Info" in g else None
+    pts = g["Centerline Points"][()] if "Centerline Points" in g else None
+    ids, groups, x, y = [], [], [], []
+    for k, row in enumerate(a):
+        kind = _s(row["Type"])
+        if kind == "Connection":
+            name = _s(row["Connection"])
+            cand = [f"SA 2D Area Conn/{name}"]
+            if "US SA/2D" in a.dtype.names:
+                cand += [f"2D Flow Areas/{_s(row[c])}/2D Hyd Conn/{name}" for c in ("US SA/2D", "DS SA/2D")]
+        else:
+            name = f"{_s(row['River'])} {_s(row['Reach'])} {_s(row['RS'])}"
+            cand = [f"{_STRUCT_GROUP.get(kind, kind)}/{name}"]
+        pt = (np.nan, np.nan)
+        if info is not None and k < len(info) and info[k][1] > 0:
+            pt = _along(pts[info[k][0]: info[k][0] + info[k][1]].astype(np.float64), 0.5)
+            pt = (pt[0] * length, pt[1] * length)
+        elif xs is not None and kind != "Connection":
+            # no centreline: the nearest cross section on its river and reach
+            try:
+                rs = float(_s(row["RS"]))
+                same = [i for i in range(len(xs.station)) if xs.river[i] == _s(row["River"])
+                        and xs.reach[i] == _s(row["Reach"])]
+                i = min(same, key=lambda i: abs(float(xs.station[i].strip("*")) - rs))
+                pt = (xs.x[i], xs.y[i])
+            except (ValueError, IndexError):
+                pass
+        ids.append(f"{cand[0].split('/')[0]}/{name}" if kind != "Connection" else f"Connection/{name}")
+        groups.append("|".join(cand))
+        x.append(pt[0])
+        y.append(pt[1])
+    return Points(ids, np.array(x, dtype=float), np.array(y, dtype=float), groups)

@@ -42,6 +42,14 @@ def _interval_seconds(s: str) -> int:
     return int(m.group(1)) * _INTERVAL[m.group(2)]
 
 
+def _columns(ds) -> dict[str, int]:
+    """Column index of each variable in a results table, from its Variable_Unit attribute."""
+    vu = ds.attrs.get("Variable_Unit")
+    if vu is None:
+        return {}
+    return {(r[0].decode() if isinstance(r[0], bytes) else str(r[0])).strip(): i for i, r in enumerate(vu)}
+
+
 def _attr(a, k: str) -> str:
     v = a[k]
     return (v.decode() if isinstance(v, bytes) else str(v)).strip()
@@ -76,6 +84,7 @@ class HecRasBmi(Bmi):
         run_dir = "runs/a"              # where each window runs; default runs/<plan> beside the plan
         time_step = 86400               # seconds per update(); default one day
         threads = 1                     # solver threads
+        keep_results = false            # keep each window's results HDF in run_dir/results
 
     Time is in seconds since the plan's simulation start. Each update runs whole hours. Values are in SI:
     m, m s-1, m3, m3 s-1, at the end of the last update. Before the first update, states are NaN: HEC-RAS
@@ -126,6 +135,7 @@ class HecRasBmi(Bmi):
             preprocessed = "GeomPreprocess" in h["Geometry"]
         self._end = (end - self.start_datetime).total_seconds()
         self._step = float(cfg.get("time_step", 86400.0))
+        self._keep_results = bool(cfg.get("keep_results", False))
 
         # the working copy: every <project>.* file of the plan's folder
         if self.run_dir.exists():
@@ -151,6 +161,8 @@ class HecRasBmi(Bmi):
         with h5py.File(self._source, "r") as h:
             self._xs = G.cross_sections(h, self.units.length)
             self._mesh = G.mesh(h, self.units.length)
+            self._sa = G.storage_areas(h, self.units.length)
+            self._st = G.structures(h, self._xs, self.units.length)
         self._t = 0.0
         self._restart: str | None = None
         self.windows: list[dict] = []
@@ -181,6 +193,18 @@ class HecRasBmi(Bmi):
             k = len(g)
             g.append(_Grid("points", list(me.areas), me.area_x, me.area_y))
             v["flow_area_water__volume"] = _Var(k, "m3", nan(len(me.areas)))
+        if self._sa is not None:
+            k, n = len(g), len(self._sa.ids)
+            g.append(_Grid("points", self._sa.ids, self._sa.x, self._sa.y))
+            v["storage_area_water_surface__elevation"] = _Var(k, "m", nan(n))
+            v["storage_area_water__volume"] = _Var(k, "m3", nan(n))
+            v["storage_area_water__net_inflow_volume_flow_rate"] = _Var(k, "m3 s-1", nan(n))
+        if self._st is not None:
+            k, n = len(g), len(self._st.ids)
+            g.append(_Grid("points", self._st.ids, self._st.x, self._st.y))
+            v["structure_water__volume_flow_rate"] = _Var(k, "m3 s-1", nan(n))
+            v["structure_headwater_surface__elevation"] = _Var(k, "m", nan(n))
+            v["structure_tailwater_surface__elevation"] = _Var(k, "m", nan(n))
         if self._boundaries:
             k, n = len(g), len(self._boundaries)
             with h5py.File(self._source, "r") as h:
@@ -226,7 +250,13 @@ class HecRasBmi(Bmi):
         seconds = self.engine.run(self.run_dir, self.project, self.plan, self.geom)
         self._read(t0, t1, end)
         self._restart = rst_name(self.project, self.plan, end)
-        self.windows.append({"start": start, "end": end, "seconds": round(seconds, 3)})
+        window = {"start": start, "end": end, "seconds": round(seconds, 3)}
+        if self._keep_results:
+            kept = self.run_dir / "results" / f"{self.project}.p{self.plan}.{start:%Y%m%dT%H%M}.hdf"
+            kept.parent.mkdir(exist_ok=True)
+            shutil.copy2(self._tmp, kept)
+            window["results"] = kept
+        self.windows.append(window)
         self._t = t1
 
     def _read(self, t0: float, t1: float, end: datetime) -> None:
@@ -261,6 +291,31 @@ class HecRasBmi(Bmi):
                 v["cell_water__depth"].value[:] = np.maximum(ws - me.cell_min_elevation, 0.0)
                 v["face_water_flow__normal_component_of_velocity"].value[:] = np.concatenate(fv) * u.length
                 v["flow_area_water__volume"].value[:] = np.array(av) * u.storage
+            if self._sa is not None:
+                for i, name in enumerate(self._sa.ids):
+                    sv = ts.get(f"Storage Areas/{name}/Storage Area Variables")
+                    if sv is None:
+                        continue
+                    col = _columns(sv)
+                    row = sv[-1].astype(np.float64)
+                    v["storage_area_water_surface__elevation"].value[i] = row[col["Stage"]] * u.length
+                    v["storage_area_water__volume"].value[i] = row[col["Volume"]] * u.storage
+                    v["storage_area_water__net_inflow_volume_flow_rate"].value[i] = row[col["Net Inflow"]] * u.flow
+            if self._st is not None:
+                for i, cand in enumerate(self._st.groups):
+                    grp = next((ts[c] for c in cand.split("|") if c in ts), None)
+                    sv = None if grp is None else grp.get("Structure Variables", grp.get("Bridge Variables"))
+                    if sv is None:
+                        continue
+                    col = _columns(sv)
+                    row = sv[-1].astype(np.float64)
+                    q = col.get("Total Flow", col.get("Flow"))
+                    if q is not None:
+                        v["structure_water__volume_flow_rate"].value[i] = row[q] * u.flow
+                    if "Stage HW" in col:
+                        v["structure_headwater_surface__elevation"].value[i] = row[col["Stage HW"]] * u.length
+                    if "Stage TW" in col:
+                        v["structure_tailwater_surface__elevation"].value[i] = row[col["Stage TW"]] * u.length
         if self._boundaries:
             h0, h1 = t0 / 3600, t1 / 3600
             vol = np.array([(q * (h1 - h0) if not np.isnan(q) else b.volume(h0, h1)) * 3600 * u.flow
