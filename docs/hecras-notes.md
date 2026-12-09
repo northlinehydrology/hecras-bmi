@@ -18,13 +18,18 @@ A new HEC-RAS version is supported only after these have been checked again (COM
   `rockylinux:8` container through Docker and Rosetta. Wine (ras-commander's Docker images) does not: Docker hands
   Wine to qemu, which fails on Wine's fixed memory mappings.
 - **Line endings.** The Linux engine needs LF line endings in `.b##` and `.x##`.
+- **The detailed log.** ras-commander's preprocessing turns on HEC-RAS's detailed computation log (`Log File
+  Information` followed by `T-3.4E+38 3.4E+38`). For the linked Bald Eagle model it writes a 130 MB `.bco##` file per
+  window, and it nearly triples a 1D window's time (Bald Eagle 1D: 6.5 s a day with it, 2.4 s without). The patcher writes the line as HEC-RAS's interface does with the log off (`F 0 0`), unless
+  `Window.detailed_log` is set; with that, its day-1 `.b01` matches Windows' own line for line.
 
 ## Where boundary series are read
 
 Tested by changing a boundary's series in only one of the two places and running a window
 (`work/exp/source_test*.py`, Dec 9, 2026):
 
-- **1D boundaries are read from the `.b##` file.** Doubling the Bald Eagle inflow in the `.b01` doubled the flow at
+- **1D boundaries are read from the `.b##` file**, upstream hydrographs and lateral inflows alike (in the linked
+  model, lateral inflows are in the `.b13` only, not in the plan HDF). Doubling the Bald Eagle inflow in the `.b01` doubled the flow at
   the upstream section; doubling it in the plan HDF only changed nothing.
 - **2D boundary lines are read from the plan HDF.** Setting the Bald Eagle 2D inflow line to 50,000 cfs in the plan
   HDF's `Event Conditions/Unsteady/Boundary Conditions/Flow Hydrographs/2D: BaldEagleCr BCLine: Upstream Inflow` set
@@ -36,6 +41,9 @@ The wrapper writes each boundary where the engine reads it, and keeps the other 
 
 ## The `.b##` file
 
+- Lateral inflows are headed `Lateral Inflow Time Series - River: ... RS: <from> to <to>` and `Uniform Lateral
+  Inflow Time Series - ...`, each after a line of section counts; their hours can be fractional (`.25`), written as
+  HEC-RAS writes them (no leading zero).
 - Fixed-width ASCII in labelled sections. Series are (hour, value) pairs in 8-character fields, ten fields a line.
   Full fields run together (`       034875.74`), as HEC-RAS writes them. A value set through the BMI is rounded to
   what fits in eight characters (about seven significant digits); reading the input back gives that value
@@ -56,7 +64,9 @@ The wrapper writes each boundary where the engine reads it, and keeps the other 
   deterministic, and a 1e-7 nudge to those flows gives the same differences as a restart (`docs/restart-tests.md`).
 - 2D: restarts carry the cell state almost exactly; a 2D inflow line's split across its faces is the one piece found
   not to carry exactly.
-- No restart is written at the plan's own end time.
+- 1D linked to 2D and storage areas: restarts carry the links; each day's water through each lateral structure
+  agrees with an unbroken run within 0.16% (`docs/restart-tests.md`).
+- A restart is written at the window's end when the `.b##` asks for one, the plan's own end included.
 
 ## Results
 
@@ -69,4 +79,9 @@ The wrapper writes each boundary where the engine reads it, and keeps the other 
 - 2D `Computations/Volume` is in acre-feet (US customary), single precision.
 - The root attribute `Units System` is `US Customary` in both examples. SI models (`SI Units`, metres and m3/s, with
   2D volumes taken as 1000 m3) are handled but not yet tested.
+- Storage areas: `Storage Areas/<name>/Storage Area Variables` (stage ft, net inflow, total inflow and outflow cfs,
+  surface area acres, volume acre-ft). Structures: `Lateral Structures/`, `Inline Structures/`, `Bridges/`, `SA 2D
+  Area Conn/` and, for a connection inside a 2D area, `2D Flow Areas/<area>/2D Hyd Conn/`, each named `<river>
+  <reach> <RS>` or by the connection's name, with columns named in a `Variable_Unit` attribute (`Total Flow`,
+  `Stage HW`, `Stage TW`). No cumulative volumes are kept for storage areas' inflows or for structures.
 - `Results/Unsteady/Summary` has `Solution = "Unsteady Finished Successfully"` when the run completed.

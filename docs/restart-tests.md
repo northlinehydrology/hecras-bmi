@@ -114,9 +114,33 @@ breach turned off so it is a plain three-day flood through a gated dam.
 - **One core.** HEC's Linux 2D engine ran single-threaded here (`OMP_NUM_THREADS=1` in
   `rasunsteady.sh`). More cores would shorten both runs alike.
 
+## 1D linked to 2D and storage areas
+
+HEC's `BaldEagleCrkMulti2D` example, plan p13 ("PMF with Multi 2D Areas"), with its two breaches turned off: a
+1D river (192 cross sections, 8 bridges, the gated dam) joined to three 2D areas (974, 1,191 and 1,955 cells) and
+three storage areas by eleven lateral structures, a storage area joined to a 2D area, and seven lateral inflows.
+Three days at 30 s steps. Run through the BMI itself, once as a single window and once a day at a time
+(`scripts/linked_test.py`, with `keep_results`), and every result series compared at every 30-minute output.
+
+| | daily vs one window |
+|---|---|
+| Day 1 | identical |
+| River water surface, days 2-3 | within 0.002 ft |
+| 2D cell water surface | within 0.02 ft (85-99.8% bit-identical by area) |
+| Storage area water surface | within 0.012 ft |
+| Each lateral structure's water over a day | within 0.16% |
+| River flow | within 91 cfs at the worst instant (0.035% of the peak) |
+| Time | 155 s as one window, 153 s as three |
+
+- Days 2 and 3 run as fast as the unbroken run: the restart adds nothing measurable here.
+- The largest relative differences are in face velocities in the 2D area the river floods through (0.17 ft/s at
+  worst) and in one lateral structure's flow (13 cfs), both on the flood wave.
+- Found on the way: the patcher didn't know the `Lateral Inflow Time Series` heading this plan uses, so those
+  series would not have been cut to the window; and it looked up gate series by line numbers taken before the
+  file shrank. Both fixed, with tests.
+
 ## Open questions
 
-- Why a 2D inflow line's per-face split changes on restart, and whether more cores or a 1D/2D model
-  (lateral structures, storage-area connections) behave as well.
+- Why a 2D inflow line's per-face split changes on restart, and whether more cores behave as well.
 - Lateral inflows, gridded rain on 2D areas and the groundwater interflow boundary, which neither model has.
 - The VM's Windows `RASGeomPreprocess.exe` failure (a missing DLL, probably a runtime library).

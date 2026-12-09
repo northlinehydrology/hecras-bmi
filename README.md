@@ -8,8 +8,9 @@ at a time alongside other models.
 Center (HEC).** It is named for HEC-RAS so that people looking for that model can find it, and it will be renamed
 if HEC asks. It contains no HEC software: you install HEC-RAS yourself, under HEC's terms.
 
-**Status:** in development, not released. Tested on HEC-RAS 7.0.1's Linux engine with HEC's Bald Eagle Creek
-examples (1D, and 2D with an internal dam), on macOS (Apple silicon, through Docker) only (COMPATIBILITY.md).
+**Status:** in development, not released. Tested on HEC-RAS 7.0.1's Linux engine with three of HEC's Bald Eagle
+Creek examples (1D; 2D with an internal dam; and a 1D river linked to 2D and storage areas by lateral structures),
+on macOS (Apple silicon, through Docker) only (COMPATIBILITY.md).
 
 ## Why
 
@@ -27,6 +28,8 @@ closely (`docs/restart-tests.md`):
   The restart file keeps flows in single precision, and the model responds to that rounding at its iteration
   tolerance's scale.
 - **2D:** 99.8% of cell water surfaces bit-identical; a few cells near the inflow line within 0.04 ft.
+- **1D linked to 2D and storage areas:** water surfaces within 0.002 ft in the river and 0.02 ft in the 2D areas
+  and storage areas; each day's water through each lateral structure within 0.16%.
 
 ## How it works
 
@@ -76,6 +79,7 @@ runner = "auto"                 # native (Linux x86-64), docker, or auto
 run_dir = "runs/a"              # where windows run; default runs/<plan> beside the plan
 time_step = 86400               # seconds per update(); default one day
 threads = 1                     # solver threads
+keep_results = false            # keep each window's results HDF in run_dir/results
 ```
 
 `initialize` also takes the `.tmp.hdf` itself, with the engine from `HECRAS_ENGINE`. `examples/daily.py` runs the
@@ -100,25 +104,36 @@ threads = 1                     # solver threads
 | `cell_land_surface__minimum_elevation` | 2D cells | m | 2D, fixed |
 | `face_water_flow__normal_component_of_velocity` | 2D cells (on edges) | m s-1 | 2D, across each cell face |
 | `flow_area_water__volume` | 2D flow areas (points) | m3 | 2D |
+| `storage_area_water_surface__elevation` | storage areas (points) | m | |
+| `storage_area_water__volume` | storage areas | m3 | |
+| `storage_area_water__net_inflow_volume_flow_rate` | storage areas | m3 s-1 | |
+| `structure_water__volume_flow_rate` | structures (points) | m3 s-1 | lateral and inline structures, bridges, connections; HEC-RAS's sign |
+| `structure_headwater_surface__elevation`, `structure_tailwater_surface__elevation` | structures | m | |
 | `boundary_water__volume_flow_rate` | flow boundaries (points) | m3 s-1 | **input** and output |
 | `boundary_water__volume` (`_last_update`) | flow boundaries | m3 | water each boundary put in |
 
 - **Grids.** Cross sections are points at the channel's centre (halfway between the bank stations). All 2D flow
   areas form one unstructured grid: nodes are HEC-RAS's face points, BMI faces are its cells, BMI edges its faces.
-  `object_ids(grid)` names each element: `river/reach/station`, `area/cell`, or HEC-RAS's own boundary name
-  (`2D: BaldEagleCr BCLine: Upstream Inflow`, `River: Bald Eagle  Reach: Loc Hav  RS: 138154.4`).
-- **Inputs.** Setting a flow boundary replaces its hydrograph with that flow, constant over each following update,
+  Storage areas are points at their polygon's centroid; structures at the middle of their centreline (or, without
+  one, at the nearest cross section). `object_ids(grid)` names each element: `river/reach/station`, `area/cell`,
+  a storage area's name, a structure as HEC-RAS groups its results (`Lateral Structures/Bald Eagle Cr. Lock Haven
+  74000`, `Connection/LockhavenTo190`), or HEC-RAS's own boundary name (`2D: BaldEagleCr BCLine: Upstream Inflow`,
+  `River: Bald Eagle  Reach: Loc Hav  RS: 138154.4`).
+- **Inputs.** Flow boundaries are upstream and internal flow hydrographs, 2D boundary-line inflows, and point and
+  uniform lateral inflows. Setting one replaces its hydrograph with that flow, constant over each following update,
   until set again. HEC-RAS takes the value as written in its files (eight characters in the `.b##`, single precision
   in the plan HDF), and reading the input back gives that value, so the water booked is the water RAS took.
 
 ## Limits
 
-- One plan per model. Each update is a run of HEC's engine: about 3 s of solver time per day for the 1D example,
-  and minutes for the 2D one, on one core under Rosetta.
+- One plan per model. Each update is a run of HEC's engine. On one core under Rosetta, a day takes about 2.4 s for
+  the 1D example (Docker's start included), under a minute for the linked 1D/2D one, and minutes for the 18,000-cell
+  2D one.
 - Restarts are close, not exact (above).
-- Inputs are flow boundaries only. Stage boundaries, gate openings, lateral and groundwater inflows, and gridded
-  rain on 2D areas aren't settable yet. Untested: lateral structures and storage-area connections between 1D and 2D,
-  SI-unit models, HEC-RAS 6.x engines, Windows.
+- Inputs are flow boundaries only. Stage boundaries, gate openings, groundwater interflow and gridded rain on 2D
+  areas aren't settable yet. Untested: SI-unit models, HEC-RAS 6.x engines, Windows, Linux x86-64 natively.
+- Structure flows are rates at the window's end. HEC-RAS keeps no cumulative volume for structures, so none is
+  offered.
 - No `mark()` yet: volumes come since the start and over the last update.
 
 ## Tests
@@ -127,7 +142,7 @@ threads = 1                     # solver threads
 uv sync
 uv run pytest                                # unit tests; engine tests where the engine and models are present
 HECRAS_BMI_SLOW=1 uv run pytest              # and the 2D model
-uv run python tools/bmi_conformance.py baldeagle-1d    # CSDMS's BMI tests (also baldeagle-2d)
+uv run python tools/bmi_conformance.py baldeagle-1d    # CSDMS's BMI tests (also baldeagle-2d, baldeagle-1d2d)
 ```
 
 Tests that run HEC-RAS need the engine (`HECRAS_ENGINE`, default `work/engines/7.0.1`) and HEC's example models
@@ -139,7 +154,8 @@ Neither is in this repository.
 - `src/hecras_bmi/`: `bmi.py` (the BMI), `plan.py` (writes each window's `.b##` and plan HDF), `engine.py` (runs
   HEC's Linux engine), `geometry.py` (grids), `units.py`.
 - `tools/`: staging a model, the conformance tests.
-- `scripts/`: the restart tests and the Linux engine's extraction (`docs/restart-tests.md`).
+- `scripts/`: the restart tests (`linked_test.py` runs any staged model unbroken and daily through the BMI and
+  compares every result series) and the Linux engine's extraction (`docs/restart-tests.md`).
 - `docs/`: HEC-RAS notes, restart tests.
 
 ## License
