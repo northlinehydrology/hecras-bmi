@@ -121,7 +121,7 @@ keep_results = false            # keep each window's results HDF in run_dir/resu
 | `groundwater_interflow_water__volume_flow_rate` | groundwater interflows | m3 s-1 | HEC-RAS's Darcy flow; positive from the river or storage area into the ground |
 | `groundwater_interflow_water__volume` (`_last_update`) | groundwater interflows | m3 | the flow integrated over each output interval |
 | `atmosphere_water__precipitation_leq-volume_flux` | 2D cells | m s-1 | **input** and output, plans with gridded rain; NaN keeps a cell's own rain |
-| `cell_water__precipitation_depth` (`_last_update`) | 2D cells | m | rain each cell took, from HEC-RAS's cumulative depths |
+| `cell_water__precipitation_depth` (`_last_update`) | 2D cells | m | rain each cell took, from HEC-RAS's cumulative depths; plans with gridded rain or a precipitation hydrograph on a 2D area |
 | `cell_water__infiltration_depth` (`_last_update`) | 2D cells | m | plans with infiltration |
 
 - **Grids.** Cross sections are points at the channel's centre (halfway between the bank stations). All 2D flow
@@ -142,7 +142,8 @@ keep_results = false            # keep each window's results HDF in run_dir/resu
 - **Rain.** Setting rain rewrites the plan's precipitation raster as one value per 2D cell, keeping every other
   cell's rain as HEC-RAS spread it from the raster (with nothing changed, the rewrite runs bit-identical to the
   original). Rain can only be set on plans that already have gridded precipitation: turn it on in HEC-RAS, with any
-  raster, before preprocessing.
+  raster, before preprocessing. A plan with a precipitation hydrograph on a 2D area (a design storm, as in FEMA's
+  BLE models) runs on it as written; each cell's rain and infiltration are still reported.
 
 ## Limits
 

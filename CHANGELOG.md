@@ -18,6 +18,8 @@ First version, in development.
 - Storage areas (water surface, volume, net inflow) and structures (flow, headwater and tailwater) for models
   linking 1D rivers to 2D and storage areas.
 - Lateral and uniform lateral inflows as flow boundaries.
+- Each cell's rain and infiltration reported on plans with a precipitation hydrograph on a 2D area, not only on
+  plans with gridded rain (rain is settable only on the latter).
 - HEC-RAS's detailed computation log off in each window (over 100 MB a window for a linked model).
 - `keep_results`, to keep each window's results.
 - HEC's Linux engine run natively on Linux x86-64 or through Docker elsewhere.

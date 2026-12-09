@@ -1,4 +1,4 @@
-"""HecRasBmi on HEC's Bald Eagle examples, run by HEC's Linux engine.
+"""HecRasBmi on HEC's examples and a FEMA BLE model, run by HEC's Linux engine.
 
 1D: BaldEagle plan 01 (178 cross sections, bridges, a gated dam), about 3-8 s of solver time a day.
 2D: BaldEagleCrkMulti2D plan 03 with the breach off (18,066 cells), minutes a day: slow tests.
@@ -6,6 +6,8 @@
 Stage: HEC's MixedFlow plan 02 (a stage hydrograph downstream). Groundwater: Applications Guide example 22,
 GroundwaterInterac plan 01 (interflow to two reaches and two storage areas). Rain: BaldEagleCrkMulti2D plan 06
 (gridded rain and infiltration on the 18,066-cell 2D area), about a minute a 6-hour window: slow.
+Brushy Creek: FEMA's BLE model of HUC10 1207020504 (403,801 cells, a design-storm hyetograph), staged by
+tools/graft_geometry.py: a couple of minutes for its first hour: slow.
 """
 
 from __future__ import annotations
@@ -212,3 +214,21 @@ def test_rain_on_cells(make_bmi):
     assert m.get_value_ptr(depth)[: n // 2] == pytest.approx(np.full(n // 2, 0.06), rel=1e-6)
     assert m.get_value_ptr(depth)[n // 2:].mean() < 0.03
     assert (m.get_value_ptr("cell_water__infiltration_depth_last_update") <= m.get_value_ptr(depth) + 1e-9).all()
+
+
+@pytest.mark.slow
+def test_precipitation_hydrograph_plan(make_bmi):
+    """FEMA's Brushy Creek BLE model (docs/real-models.md): 403,801 cells, rain as one hyetograph on the 2D area.
+    Each cell's rain is reported though it can't be set; the first hour is the hyetograph's first hour."""
+    import h5py
+
+    m = make_bmi("brushy-ble", time_step=3600.0)
+    assert "atmosphere_water__precipitation_leq-volume_flux" not in m.get_input_var_names()
+    assert m.get_grid_face_count(m.get_var_grid("cell_water__depth")) == 403_801
+    m.update()
+    with h5py.File(m._source, "r") as h:
+        p = h["Event Conditions/Unsteady/Boundary Conditions/Precipitation Hydrographs/2D: 1207020504"][()]
+    want = p[(p[:, 0] > 0) & (p[:, 0] <= 1 / 24 + 1e-9), 1].sum() * 0.0254
+    rain = m.get_value_ptr("cell_water__precipitation_depth_last_update")
+    assert rain == pytest.approx(np.full(rain.size, want), rel=1e-4)
+    assert (m.get_value_ptr("cell_water__infiltration_depth_last_update") <= rain + 1e-9).all()

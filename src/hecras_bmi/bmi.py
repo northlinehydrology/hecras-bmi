@@ -187,6 +187,10 @@ class HecRasBmi(Bmi):
             rain = gridded_rain(h) if self._mesh is not None else None
             self._rain_depth = _DEPTH.get(_attr(rain.attrs, "Units").lower()) if rain is not None else None
             self._rain_areas = set(rain["2D Flow Areas"]) if rain is not None else set()
+            # rain HEC-RAS reports per cell: gridded rain, or a precipitation hydrograph on a 2D area
+            hyeto = h.get("Event Conditions/Unsteady/Boundary Conditions/Precipitation Hydrographs")
+            self._rain_out = self._mesh is not None and (
+                rain is not None or any(n.startswith("2D:") for n in (hyeto if hyeto is not None else [])))
             self._infiltration = self._mesh is not None and any(
                 "Infiltration" in h[f"Geometry/2D Flow Areas/{a}"] for a in self._mesh.areas)
         if self._rain_depth is not None:
@@ -253,10 +257,11 @@ class HecRasBmi(Bmi):
                 v[GW_FLOW] = _Var(k, "m3 s-1", nan(n))
                 v[GW_VOL] = _Var(k, "m3", np.zeros(n))
                 v[GW_VOL + LAST_UPDATE] = _Var(k, "m3", np.zeros(n))
-        if self._rain_depth is not None:
+        if self._rain_out:
             k = self.get_var_grid("cell_water_surface__elevation")
             n = self._mesh.n_cells
-            v[INPUT_RAIN] = _Var(k, "m s-1", nan(n), "face")
+            if self._rain_depth is not None:
+                v[INPUT_RAIN] = _Var(k, "m s-1", nan(n), "face")
             v[RAIN_DEPTH] = _Var(k, "m", np.zeros(n), "face")
             v[RAIN_DEPTH + LAST_UPDATE] = _Var(k, "m", np.zeros(n), "face")
             if self._infiltration:
@@ -392,7 +397,7 @@ class HecRasBmi(Bmi):
                         v["structure_tailwater_surface__elevation"].value[i] = row[col["Stage TW"]] * u.length
             if "groundwater" in self._bnd:
                 self._read_groundwater(ts)
-            if self._rain_depth is not None:
+            if self._rain_out:
                 self._read_rain(ts, t1 - t0)
         h0, h1 = t0 / 3600, t1 / 3600
         for kind, items in self._bnd.items():
@@ -438,12 +443,16 @@ class HecRasBmi(Bmi):
                     out.append(np.zeros(n))
                     continue
                 d = ds[-1, :n].astype(np.float64) - ds[0, :n].astype(np.float64)
-                out.append(d * _DEPTH.get(_attr(ds.attrs, "Units").lower(), self._rain_depth))
+                unit = _DEPTH.get(_attr(ds.attrs, "Units").lower(), self._rain_depth)
+                if unit is None:
+                    raise ValueError(f"{name} in {a}: unknown units {_attr(ds.attrs, 'Units')!r}")
+                out.append(d * unit)
         rain = np.concatenate(rain)
         v[RAIN_DEPTH + LAST_UPDATE].value[:] = rain
         v[RAIN_DEPTH].value[:] += rain
-        held = self._rain_held * self._rain_depth / 3600
-        v[INPUT_RAIN].value[:] = np.where(np.isnan(held), rain / seconds, held)
+        if INPUT_RAIN in v:
+            held = self._rain_held * self._rain_depth / 3600
+            v[INPUT_RAIN].value[:] = np.where(np.isnan(held), rain / seconds, held)
         if INFIL_DEPTH in v:
             infil = np.concatenate(infil)
             v[INFIL_DEPTH + LAST_UPDATE].value[:] = infil
