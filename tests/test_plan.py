@@ -91,3 +91,31 @@ def test_flow_boundaries_1d():
     # volume of a linear series: trapezoids between points, in flow x hours
     t0, t1 = b.pairs[0][0], b.pairs[2][0]
     assert b.volume(t0, t1) == pytest.approx((b.pairs[0][1] + 2 * b.pairs[1][1] + b.pairs[2][1]) / 2)
+
+
+def test_series_keys_and_kinds():
+    from hecras_bmi.plan import find_series
+    got = [(s.kind, s.key) for s in find_series(lines(read("base.b01")))]
+    assert got == [("gate", "Gate: Bald Eagle Loc Hav 81500 / Gate #1"),
+                   ("flow", "Upstream Flow Hydrograph - River: Bald Eagle  Reach: Loc Hav  RS: 138154.4")]
+
+
+def test_stage_and_groundwater_series_are_found():
+    from hecras_bmi.plan import find_series
+    text = ["Downstream Stage Hydrograph - River: R  Reach: A  RS: 0", "       2", "       0    59.3       1   59.67",
+            "Ground Water Interflows", "       1", "      10      16       2     .15", "Ground Water Stage Time Series",
+            "       2", "       0      65       1   65.04"]
+    got = [(s.kind, s.key, s.n) for s in find_series(text)]
+    assert got == [("stage", "Downstream Stage Hydrograph - River: R  Reach: A  RS: 0", 2),
+                   ("groundwater", "Ground Water Stage Time Series [10 16 2 .15]", 2)]
+
+
+def test_constant_gate_opening_sets_the_group_length():
+    key = "Gate: Bald Eagle Loc Hav 81500 / Gate #1"
+    w = Window(datetime(1999, 2, 19), datetime(1999, 2, 20), ORIGIN, constant_b={key: 1.64042})
+    got = lines(patch_b(read("base.b01"), w))
+    g = next(k for k, l in enumerate(got) if l.startswith("Gate:Gate #1"))
+    assert got[g + 1] == "       2"
+    assert got[g + 2] == "       0 1.64042      24 1.64042"
+    n = next(k for k, l in enumerate(got) if l.startswith("Number of Gate Groups"))
+    assert got[n + 1].split()[1] == "2"   # the longest gate series in the window

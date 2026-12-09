@@ -57,9 +57,16 @@ def _fields(line: str) -> list[str]:
 
 @dataclass
 class Series:
-    """A (hour, value) series block: the count line and the data lines after it."""
+    """A (hour, value) series block: the count line and the data lines after it.
+
+    ``key`` names the series uniquely in its file: the line above its count, with what sets it apart where that
+    line repeats (a gate's group, a groundwater interflow's location line). ``kind`` is flow, stage, gate or
+    groundwater.
+    """
     count_idx: int
     n: int
+    key: str = ""
+    kind: str = ""
 
     @property
     def data_lines(self) -> int:
@@ -71,21 +78,34 @@ def _series_after(lines: list[str], header_idx: int, skip: int) -> Series:
     return Series(i, int(lines[i].split()[0]))
 
 
+_FLOW = re.compile(r"^(Upstream Flow Hydrograph|Flow Hydrograph|Lateral Inflow Hydrograph|Lateral Inflow Time Series"
+                   r"|Uniform Lateral Inflow)")
+_STAGE = re.compile(r"^(Downstream Stage Hydrograph|Upstream Stage Hydrograph|Stage Hydrograph|Internal Stage Hydrograph)")
+
+
 def find_series(lines: list[str]) -> list[Series]:
-    """Every timed series in the .b file: gate openings and boundary hydrographs."""
+    """Every timed series in the .b file: gate openings, flow and stage hydrographs, groundwater stages."""
     out = []
     for i, line in enumerate(lines):
         if line.startswith("Time Series of Gate Opening Data for:"):
             # flag line, then one 'Gate:' line per gate followed by its series
+            group = " ".join(line.split(":", 1)[1].split())
             j = i + 2
             while j < len(lines) and lines[j].startswith("Gate:"):
                 s = _series_after(lines, j, 0)
+                s.key, s.kind = f"Gate: {group} / {lines[j].split(':', 1)[1].strip()}", "gate"
                 out.append(s)
                 j = s.count_idx + 1 + s.data_lines
-        elif re.match(r"^(Upstream Flow Hydrograph|Stage Hydrograph|Flow Hydrograph|Lateral Inflow Hydrograph"
-                      r"|Lateral Inflow Time Series|Uniform Lateral Inflow|Stage and Flow Hydrograph"
-                      r"|Groundwater Interflow)", line):
-            out.append(_series_after(lines, i, 0))
+        elif line.startswith("Ground Water Stage Time Series"):
+            # the line above holds the interflow's location: cross section indexes (or storage area), distance, K
+            s = _series_after(lines, i, 0)
+            s.key, s.kind = f"{line.strip()} [{' '.join(lines[i - 1].split())}]", "groundwater"
+            out.append(s)
+        elif _FLOW.match(line) or _STAGE.match(line) or line.startswith("Stage and Flow Hydrograph"):
+            s = _series_after(lines, i, 0)
+            s.key = line.strip()
+            s.kind = "stage" if _STAGE.match(line) else "flow"
+            out.append(s)
     return out
 
 
@@ -145,7 +165,7 @@ class Window:
     origin: datetime  # start of the plan's full simulation (hour 0 of the source series)
     write_restart: bool = True
     restart_file: str | None = None  # read initial conditions from this restart file
-    # series held constant over the window, in the model's units: .b header line -> value, HDF name -> value
+    # series held constant over the window, in the model's units: .b series key -> value, HDF name -> value
     constant_b: dict[str, float] = field(default_factory=dict)
     constant_hdf: dict[str, float] = field(default_factory=dict)
     # HEC-RAS's detailed computation log (.bco##): off unless asked for. ras-commander's preprocessing turns it
@@ -165,9 +185,8 @@ def patch_b(text: str, w: Window) -> str:
         tokens = []
         for line in lines[s.count_idx + 1: s.count_idx + 1 + s.data_lines]:
             tokens += _fields(line)
-        header = lines[s.count_idx - 1].strip()
-        if header in w.constant_b:
-            v = fmt8(w.constant_b[header])
+        if s.key in w.constant_b:
+            v = fmt8(w.constant_b[s.key])
             pairs = [(0.0, v), (h1 - h0, v)]
         else:
             pairs = _slice_pairs(tokens[: 2 * s.n], h0, h1)
@@ -269,30 +288,38 @@ def patch_hdf(path: Path, w: Window, source: Path | None = None) -> None:
         src.close()
 
 
-# ---------------------------------------------------------------- flow boundaries
+# ---------------------------------------------------------------- boundaries
 
 FLOW_KINDS = ("Upstream Flow Hydrograph", "Flow Hydrograph", "Lateral Inflow Hydrograph", "Lateral Inflow Time Series",
               "Uniform Lateral Inflow")
 
+# plan-HDF boundary groups by the kind of series they hold
+_HDF_KIND = {"Flow Hydrographs": "flow", "Lateral Inflow Hydrographs": "flow", "Uniform Lateral Inflow Hydrographs": "flow",
+             "Stage Hydrographs": "stage", "Ground Water Inflows": "groundwater"}
+
 
 @dataclass
 class Boundary:
-    """A flow boundary: where the engine reads it (its .b header, its plan-HDF dataset, or both) and its series."""
+    """A timed boundary series: where the engine reads it (its .b key, its plan-HDF dataset, or both), its kind
+    (flow, stage, gate or groundwater) and its series."""
     b_header: str | None
     hdf_name: str | None
-    pairs: list[tuple[float, float]]   # (hours from the plan's start, flow in model units)
+    pairs: list[tuple[float, float]]   # (hours from the plan's start, value in model units)
+    kind: str = "flow"
 
     @property
     def id(self) -> str:
         if self.hdf_name:
             return self.hdf_name
+        if self.kind == "gate":
+            return self.b_header
         return self.b_header.split(" - ", 1)[-1].strip()
 
     def value_at(self, hour: float) -> float:
         return float(np.interp(hour, [t for t, _ in self.pairs], [q for _, q in self.pairs]))
 
     def volume(self, h0: float, h1: float) -> float:
-        """Integral of the series (linear between points, held past its ends) over [h0, h1], in flow x hours."""
+        """Integral of the series (linear between points, held past its ends) over [h0, h1], in value x hours."""
         pts = window_pairs(self.pairs, h0, h1)
         t = np.array([p[0] for p in pts])
         q = np.array([p[1] for p in pts])
@@ -302,25 +329,25 @@ class Boundary:
 PLACEHOLDER = "River: Fake River"  # HEC-RAS's stand-in .b entry for a 2D boundary line, whose series is in the HDF
 
 
-def flow_boundaries(b_text: str, hdf_path: Path | None = None) -> list[Boundary]:
-    """The plan's flow boundaries, each with where RasUnsteady reads it.
+def boundaries(b_text: str, hdf_path: Path | None = None) -> list[Boundary]:
+    """The plan's timed boundaries, each with where RasUnsteady reads it.
 
-    Tested on 7.0.1: a 1D boundary's series is read from the .b file (a change made only in the plan HDF has no
-    effect); a 2D boundary line's series is read from the plan HDF, and the .b holds a placeholder for it
-    ("River: Fake River", a constant). A .b series is matched to its HDF copy by its values, so both can be kept
-    in step and the boundary takes HEC-RAS's own name.
+    Tested on 7.0.1: 1D flow and stage hydrographs, lateral inflows, gate openings and groundwater stages are
+    read from the .b file (a change made only in the plan HDF has no effect; gates have no HDF copy); a 2D
+    boundary line's series is read from the plan HDF, and the .b holds a placeholder for it ("River: Fake River",
+    a constant). A .b series is matched to its HDF copy by its values, so both can be kept in step and the
+    boundary takes HEC-RAS's own name.
     """
     lines = b_text.replace("\r\n", "\n").split("\n")
     out = []
     for s in find_series(lines):
-        header = lines[s.count_idx - 1].strip()
-        if not header.startswith(FLOW_KINDS) or PLACEHOLDER in header:
+        if PLACEHOLDER in s.key:
             continue
         tokens = []
         for line in lines[s.count_idx + 1: s.count_idx + 1 + s.data_lines]:
             tokens += _fields(line)
         pairs = [(float(tokens[k]), float(tokens[k + 1])) for k in range(0, 2 * s.n, 2)]
-        out.append(Boundary(header, None, pairs))
+        out.append(Boundary(s.key, None, pairs, s.kind))
     if hdf_path is None:
         return out
     cands = {}
@@ -328,24 +355,32 @@ def flow_boundaries(b_text: str, hdf_path: Path | None = None) -> list[Boundary]
         g = h.get("Event Conditions/Unsteady/Boundary Conditions")
         if g is not None:
             for grp in g:
-                if "Flow Hydrograph" not in grp and "Inflow" not in grp:
+                kind = _HDF_KIND.get(grp)
+                if kind is None:
                     continue
                 for name, ds in g[grp].items():
                     a = ds[()]
                     if a.ndim == 2 and a.shape[1] == 2:
-                        cands[name] = a.astype(np.float64)
+                        cands[name] = (kind, a.astype(np.float64))
     used = set()
     for b in out:
         t = np.array([p[0] for p in b.pairs])
         v = np.array([p[1] for p in b.pairs])
-        for name, a in cands.items():
-            if name in used or len(a) != len(t):
+        for name, (kind, a) in cands.items():
+            if name in used or kind != b.kind or len(a) != len(t):
                 continue
             if np.allclose(a[:, 0] * 24, t, atol=1e-3) and np.allclose(a[:, 1], v, rtol=1e-4, atol=1e-3):
                 b.hdf_name = name
                 used.add(name)
                 break
-    for name, a in cands.items():
-        if name not in used:
-            out.append(Boundary(None, name, [(float(d) * 24, float(q)) for d, q in a]))
+    for name, (kind, a) in cands.items():
+        # an HDF series with no .b copy is a 2D boundary line's (flow or stage); unmatched groundwater copies
+        # are never read
+        if name not in used and kind in ("flow", "stage") and name.startswith("2D:"):
+            out.append(Boundary(None, name, [(float(d) * 24, float(q)) for d, q in a], kind))
     return out
+
+
+def flow_boundaries(b_text: str, hdf_path: Path | None = None) -> list[Boundary]:
+    """The plan's flow boundaries (``boundaries`` of kind flow)."""
+    return [b for b in boundaries(b_text, hdf_path) if b.kind == "flow"]
