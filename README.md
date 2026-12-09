@@ -1,141 +1,189 @@
 # hecras-bmi
 
-Exploratory work toward a Basic Model Interface for HEC-RAS: run HEC's own solver one window at a time
-(for Basin Ledger, a day), each window started from the last one's restart file. Nothing here is released.
+A Basic Model Interface ([BMI 2.0](https://bmi.readthedocs.io), CSDMS) for HEC-RAS unsteady flow, 1D, 2D or both.
+It steps HEC's own solver one window at a time through HEC-RAS's restart files, so a driver can run HEC-RAS a day
+at a time alongside other models.
 
-HEC-RAS is free to use but not open source. The solver stays HEC's binary, unchanged. This repository
-writes only the files around it: it patches a preprocessed plan's run window, restart settings and
-boundary series, then calls HEC's Linux `RasUnsteady`.
+**hecras-bmi is not affiliated with or endorsed by the U.S. Army Corps of Engineers or its Hydrologic Engineering
+Center (HEC).** It is named for HEC-RAS so that people looking for that model can find it, and it will be renamed
+if HEC asks. It contains no HEC software: you install HEC-RAS yourself, under HEC's terms.
 
-## Restart test, Dec 9, 2026 (branch `restart-test`)
+**Status:** in development, not released. Tested on HEC-RAS 7.0.1's Linux engine with six of HEC's examples
+(Bald Eagle Creek in 1D; in 2D with an internal dam; as a 1D river linked to 2D and storage areas; in 2D with
+gridded rain and infiltration; a mixed-flow reach with a stage boundary; and the groundwater interflow example),
+on macOS (Apple silicon, through Docker) only (COMPATIBILITY.md).
 
-Model: Bald Eagle Creek, HEC's 1D unsteady example (178 cross sections, 10 bridges, a gated inline
-dam; 18 Feb 1999 00:00 to 24 Feb 1999 05:00 at a 2-minute step, with a 50,000 cfs flood wave).
+## Why
 
-Steps:
+HEC-RAS is the hydraulic model U.S. agencies and consultants use for rivers and floodplains. A basin model coupled
+to groundwater (SWAT+ with MODFLOW, for example) needs river stage where the river meets the aquifer, and the
+water that moves across that line each day. HEC-RAS could own that seam: it computes stage and flow through
+bridges, dams and floodplains in a way the basin models don't.
 
-1. **Preprocess once on Windows.** Windows HEC-RAS 7.0.1 in a Parallels Windows 11 ARM VM, through
-   ras-commander 0.126.0's `RasPreprocess`, writes the plan HDF (`.p01.tmp.hdf`), the boundary file
-   (`.b01`) and the geometry file (`.x01`). The VM's `RASGeomPreprocess.exe` failed with 0xC0000135
-   (a DLL not found), so the geometry tables were made on Linux instead (step 3). It took 47 s.
-2. **Get HEC's Linux engines without Windows.** `scripts/extract_linux_engine.py` unpacks them from
-   HEC's "HEC-RAS 7.0.1 with Linux" installer (InstallShield stream, then the MSI through msitools).
-3. **Run on the Mac.** HEC's Linux `RasGeomPreprocess` and `RasUnsteady` run in an x86_64 Rocky Linux 8
-   container under Rosetta (`scripts/rasunsteady.sh`). The whole plan solves in about 15 s.
-4. **Patch each day.** `hecras_bmi.plan` writes each window's `.b01` and plan HDF from the full-length
-   files. The format was read from Windows HEC-RAS's own output with the restart options set in its
-   files, and the day-1 file the patcher writes matches Windows' line for line (`tests/`).
-5. **Run the chain.** `scripts/restart_test.py` runs the plan unbroken, then as seven windows (six days
-   and five hours), each started from the previous window's restart file.
-   `scripts/compare_restart.py` compares them hour by hour at every cross section, bridge and the dam.
+But HEC-RAS has no library to call. Its solver, `RasUnsteady`, runs a plan from its start to its end. So this
+wrapper runs it in windows: each `update_until(t)` runs HEC's unchanged solver over [now, t], starting from the
+restart file the previous window wrote and writing one at t. In tests, a restarted window matches an unbroken run
+closely (`docs/restart-tests.md`):
 
-Results (the daily chain against the unbroken run, hourly output, all 178 cross sections):
+- **1D:** water surface within 0.001 ft and flow within 0.25% at the worst instant; volumes within 0.0004%.
+  The restart file keeps flows in single precision, and the model responds to that rounding at its iteration
+  tolerance's scale.
+- **2D:** 99.8% of cell water surfaces bit-identical; a few cells near the inflow line within 0.04 ft.
+- **1D linked to 2D and storage areas:** water surfaces within 0.002 ft in the river and 0.02 ft in the 2D areas
+  and storage areas; each day's water through each lateral structure within 0.16%.
+- **Stage boundary and groundwater interflow (1D):** water surfaces within 0.00002 ft, interflows within 0.0001 cfs.
+- **2D with rain and infiltration:** water surfaces within 0.0007 ft; each day's rain and infiltration per cell to
+  single precision.
 
-| window | max \|dQ\| (cfs) | mean \|dQ\| (cfs) | max \|dWS\| (ft) | flow range (cfs) |
-|---|---|---|---|---|
-| day 0 (no restart) | 0.00 | 0.000 | 0.00000 | 1,236 to 34,876 |
-| day 1 | 3.26 | 0.163 | 0.00012 | 3,320 to 50,000 |
-| day 2 | 40.49 | 0.463 | 0.00098 | 7,854 to 42,909 |
-| day 3 | 14.15 | 0.420 | 0.00055 | 4,952 to 24,804 |
-| day 4 | 4.09 | 0.242 | 0.00043 | 2,190 to 13,470 |
-| day 5 | 3.30 | 0.169 | 0.00006 | 1,359 to 4,626 |
-| day 6 (5 h) | 2.68 | 0.162 | 0.00006 | 1,279 to 3,001 |
+## How it works
 
-- **Restarts are close, not bit for bit.**
-  - The first window is identical to the unbroken run.
-  - After a restart, water surfaces agree within 0.001 ft, which is float32 rounding at about 600 ft.
-  - Flows agree within 0.25% at the worst instant (40 cfs on the flood's recession) and within
-    0.5 cfs on average.
-  - The differences follow the flood wave and do not grow from day to day.
-  - Outlet volume over the run agrees within 0.0004%.
-  - Nothing is missing from the restart; flows lose precision in it (next section).
-- **One output artifact.** The first output instant of a restarted window reports channel velocity as 0
-  at some sections. Take each shared instant from the earlier window.
-- **Cost.** About 3 s of solver time per day here (15.4 s unbroken for the whole run), plus about 0.8 s
-  per day to start the container. That is under Rosetta emulation; on x86 Linux it would be faster.
-- **One preprocessing per model.** Windows is needed once per model to write the three files. After
-  that, every window is patched and run on Linux.
+1. **Preprocess once, on Windows.** HEC-RAS writes the plan's `<project>.p##.tmp.hdf`, `<project>.b##` and
+   `<project>.x##` (Compute, or ras-commander's `RasPreprocess`). Those three files are all the solver reads.
+2. **Each window, on Linux.** The wrapper writes the window into copies of those files: the time window, the
+   restart settings, and every boundary and gate series cut to the window (`plan.py`). Inputs set through the BMI
+   replace a boundary's series there.
+3. **Run.** HEC's Linux `RasUnsteady` runs natively on Linux x86-64, or in an x86-64 Linux container through Docker
+   elsewhere (on a Mac with Apple silicon, Docker runs it through Rosetta) (`engine.py`).
+4. **Read.** Values at the window's end, and RAS's own cumulative volumes over the window, come from the results
+   HEC-RAS wrote into the `.tmp.hdf`, converted to SI.
 
-### What the restart drops (Dec 9, 2026)
+`docs/hecras-notes.md` lists the HEC-RAS behavior this relies on, and how each was found.
 
-Nothing is missing; flows are stored at single precision.
+## Requirements
 
-- **The restart file's layout.** HEC-RAS 7.0.1 writes one record per cross section:
-  - water surface as a double;
-  - flow as a single;
-  - the previous time step's water surface and flow as singles;
-  - the river station, river and reach names.
+- Python 3.11 or later.
+- **HEC's Linux engine** (`RasUnsteady`, `RasGeomPreprocess` and their `libs/`). HEC has published Linux builds of
+  HEC-RAS 6.x as a separate download, and ships 7.0.1's inside its "with Linux" Windows installer
+  (`scripts/extract_linux_engine.py` unpacks it).
+- **Linux x86-64**, or **Docker** anywhere else (the `rockylinux:8` image, `linux/amd64`).
+- **A preprocessed plan**: the three files above, from Windows HEC-RAS. ras-commander's `RasPreprocess` does it
+  without the interface.
 
-  So a restarted window starts from flows rounded to about seven significant digits.
-- **Runs are deterministic.** Two unbroken runs are bit-for-bit identical, so the differences come
-  only from the restart.
-- **Any nudge of that size gives the same difference.** Scaling every flow in day 1's restart file by
-  1e-7 (about single-precision rounding) moves day 2 by 3.1 cfs at the default tolerance and
-  4.3 cfs at a tight one. That is the same size as the restart differences (3.3 and 4.4 cfs).
-  Nudges 100 times larger barely move it further (4.9 cfs), so this is the model's noise floor,
-  not error that builds up (`scripts/perturb_restart.py`).
-- **The iteration tolerance sets the floor.** The solver stops iterating when water surfaces change by
-  less than 0.01 ft, so a tiny difference settles out at the tolerance's scale.
-  - With the tolerance at 0.0001 ft and up to 40 iterations, the worst flow difference falls from
-    40.5 to 5.0 cfs, and water surface from 0.0010 to 0.0004 ft.
-  - Solver time rises from 15.4 to 26.4 s for the whole run.
-  - The remaining few cfs sit in the pool above the dam, where a tiny stage change over a large area
-    is a measurable volume.
-- **For coupling.** A restart is as good as the model's own response to a rounding-sized perturbation.
-  A coupled model's inputs change far more than that each day. Tighten the tolerance where the
-  differences matter.
+## Using it
 
-### 2D restart test (Dec 9, 2026)
+```python
+from hecras_bmi import HecRasBmi
 
-HEC's `BaldEagleCrkMulti2D` example, plan p03 ("Single 2D Area - Internal Dam Structure"), with its dam
-breach turned off so it is a plain three-day flood through a gated dam.
-- **The model.** One 2D area of 18,066 cells (19,597 with boundary cells), diffusion wave, 30 s steps,
-  an upstream inflow line, two normal-depth outlets, and the gated dam as a structure inside the mesh.
-- **The run.** Windows preprocessed it once in the VM, then the same Linux engine on the Mac ran it
-  unbroken and as three daily windows (`CASE=2d`).
+m = HecRasBmi()
+m.initialize("model.toml")
+while m.get_current_time() < m.get_end_time():
+    m.set_value("boundary_water__volume_flow_rate", inflow_today)   # m3 s-1, held until set again
+    m.update()                                                      # one day
+    stage = m.get_value_ptr("cross_section_water_surface__elevation")
+    passed = m.get_value_ptr("cross_section_water__flow_volume_last_update")
+m.finalize()
+```
 
-| | unbroken vs daily chain |
-|---|---|
-| Day 1 | identical |
-| Cell water surface, days 2-3 | 99.8% of values bit-identical; 8 cells differ by more than 0.001 ft, worst 0.037 ft |
-| Face velocity, days 2-3 | 84-94% bit-identical; worst 0.08 ft/s |
-| Volume in the area | within 0.016 acre-ft of about 230,000 (single-precision rounding) |
-| Outlet and inflow totals | within float rounding (0.002-0.02 cfs) |
-| Solver time | 520 s unbroken, 549 s as three windows (+5%) |
+`model.toml`:
 
-- **Closer than 1D.** The restart carries the 2D state almost exactly.
-  - The only cells that differ sit within 600 ft of the upstream inflow line, at the far end of the mesh
-    from the dam.
-  - The inflow's total matches, but its split across the line's faces differs by up to 6.4 cfs on a
-    restart. So the inflow line's per-face split is the one piece of state a restart does not carry
-    exactly.
-  - Differences there grow from day 2 to day 3 (0.004 to 0.037 ft), but stay local.
-- **Restart files are bigger.** 463 KB per restart here, against 16 KB for the 1D model.
-- **The patcher now interpolates at window edges.** This plan's inflow is two points a year apart
-  (`0 100 8760 100`), so a day's window has no points inside it. The patcher writes values interpolated
-  at both edges, in the `.b##` file and the plan HDF. The two Windows `.b01` reference tests still
-  pass.
-- **One core.** HEC's Linux 2D engine ran single-threaded here (`OMP_NUM_THREADS=1` in
-  `rasunsteady.sh`). More cores would shorten both runs alike.
+```toml
+plan = "BaldEagle.p01.tmp.hdf"   # the preprocessed plan, relative to this file
+engine = "/opt/hec-ras/7.0.1"   # HEC's Linux engine folder; default $HECRAS_ENGINE
+runner = "auto"                 # native (Linux x86-64), docker, or auto
+run_dir = "runs/a"              # where windows run; default runs/<plan> beside the plan
+time_step = 86400               # seconds per update(); default one day
+threads = 1                     # solver threads
+keep_results = false            # keep each window's results HDF in run_dir/results
+```
 
-Open questions:
+`initialize` also takes the `.tmp.hdf` itself, with the engine from `HECRAS_ENGINE`. `examples/daily.py` runs the
+1D example a day at a time.
 
-- Whether `RasUnsteady` reads the boundary series from the `.b01` file or from the plan HDF. Both are
-  patched the same way here.
-- Why a 2D inflow line's per-face split changes on restart, and whether more cores or a 1D/2D model
-  (lateral structures, storage-area connections) behave as well.
-- Lateral inflows, gridded rain on 2D areas and the groundwater interflow boundary, which neither model has.
-- The VM's Windows `RASGeomPreprocess.exe` failure (a missing DLL, probably a runtime library).
+- **Time** is in seconds since the plan's simulation start, to the plan's end. Windows run whole hours on the plan's
+  output interval.
+- **Values** are in SI (m, m s-1, m3, m3 s-1), at the end of the last update. Before the first update, states are
+  NaN: HEC-RAS computes its initial conditions in the first run.
+- **Coordinates** are the model's own projection, in metres.
+
+## Variables
+
+| Variable | Grid | Units | |
+|---|---|---|---|
+| `cross_section_water_surface__elevation` | cross sections (points) | m | 1D |
+| `cross_section_water__volume_flow_rate` | cross sections | m3 s-1 | 1D |
+| `cross_section_channel_water_flow__speed` | cross sections | m s-1 | 1D, main channel |
+| `cross_section_water__flow_volume` (`_last_update`) | cross sections | m3 | 1D, RAS's cumulative volume since the start (over the last update) |
+| `cell_water_surface__elevation` | 2D cells (unstructured, on faces) | m | 2D |
+| `cell_water__depth` | 2D cells | m | 2D, water surface less the cell's lowest point |
+| `cell_land_surface__minimum_elevation` | 2D cells | m | 2D, fixed |
+| `face_water_flow__normal_component_of_velocity` | 2D cells (on edges) | m s-1 | 2D, across each cell face |
+| `flow_area_water__volume` | 2D flow areas (points) | m3 | 2D |
+| `storage_area_water_surface__elevation` | storage areas (points) | m | |
+| `storage_area_water__volume` | storage areas | m3 | |
+| `storage_area_water__net_inflow_volume_flow_rate` | storage areas | m3 s-1 | |
+| `structure_water__volume_flow_rate` | structures (points) | m3 s-1 | lateral and inline structures, bridges, connections; HEC-RAS's sign |
+| `structure_headwater_surface__elevation`, `structure_tailwater_surface__elevation` | structures | m | |
+| `boundary_water__volume_flow_rate` | flow boundaries (points) | m3 s-1 | **input** and output |
+| `boundary_water__volume` (`_last_update`) | flow boundaries | m3 | water each boundary put in |
+| `boundary_water_surface__elevation` | stage boundaries (points) | m | **input** and output |
+| `structure_gate__opening_height` | gates (points, at their structure) | m | **input** and output |
+| `groundwater_interflow_water_table__elevation` | groundwater interflows (points) | m | **input** and output: the groundwater stage behind each |
+| `groundwater_interflow_water__volume_flow_rate` | groundwater interflows | m3 s-1 | HEC-RAS's Darcy flow; positive from the river or storage area into the ground |
+| `groundwater_interflow_water__volume` (`_last_update`) | groundwater interflows | m3 | the flow integrated over each output interval |
+| `atmosphere_water__precipitation_leq-volume_flux` | 2D cells | m s-1 | **input** and output, plans with gridded rain; NaN keeps a cell's own rain |
+| `cell_water__precipitation_depth` (`_last_update`) | 2D cells | m | rain each cell took, from HEC-RAS's cumulative depths; plans with gridded rain or a precipitation hydrograph on a 2D area |
+| `cell_water__infiltration_depth` (`_last_update`) | 2D cells | m | plans with infiltration |
+
+- **Grids.** Cross sections are points at the channel's centre (halfway between the bank stations). All 2D flow
+  areas form one unstructured grid: nodes are HEC-RAS's face points, BMI faces are its cells, BMI edges its faces.
+  Storage areas are points at their polygon's centroid; structures at the middle of their centreline (or, without
+  one, at the nearest cross section). `object_ids(grid)` names each element: `river/reach/station`, `area/cell`,
+  a storage area's name, a structure as HEC-RAS groups its results (`Lateral Structures/Bald Eagle Cr. Lock Haven
+  74000`, `Connection/LockhavenTo190`), or HEC-RAS's own boundary name (`2D: BaldEagleCr BCLine: Upstream Inflow`,
+  `River: Bald Eagle  Reach: Loc Hav  RS: 138154.4`).
+- **Inputs.** Flow boundaries are upstream and internal flow hydrographs, 2D boundary-line inflows, and point and
+  uniform lateral inflows; stage boundaries are stage hydrographs; gates are each gate's opening series; groundwater
+  interflows are the groundwater stage series HEC-RAS computes the exchange from; rain is each 2D cell's. Setting one
+  replaces its series with that value, constant over each following update, until set again. HEC-RAS takes the
+  value as written in its files (eight characters in the `.b##`, single precision in the plan HDF), and reading the
+  input back gives that value, so the water booked is the water RAS took. Gates are named by their structure
+  (`Inline Structures/Bald Eagle Loc Hav 81500/Gate #1`), interflows by HEC-RAS (`River: Fall River  Reach: Upper
+  Reach  RS: 10.3 to 9.9`, `SA: Upper Pond`) and placed midway along their reach or at the storage area.
+- **Rain.** Setting rain rewrites the plan's precipitation raster as one value per 2D cell, keeping every other
+  cell's rain as HEC-RAS spread it from the raster (with nothing changed, the rewrite runs bit-identical to the
+  original). Rain can only be set on plans that already have gridded precipitation: turn it on in HEC-RAS, with any
+  raster, before preprocessing. A plan with a precipitation hydrograph on a 2D area (a design storm, as in FEMA's
+  BLE models) runs on it as written; each cell's rain and infiltration are still reported.
+
+## Limits
+
+- One plan per model. Each update is a run of HEC's engine. On one core under Rosetta, a day takes about 2.4 s for
+  the 1D example (Docker's start included), under a minute for the linked 1D/2D one, and minutes for the 18,000-cell
+  2D one.
+- Restarts are close, not exact (above).
+- Not settable yet: rating curves and normal depth, rules, internal stage and flow boundaries, gridded
+  evapotranspiration and wind, and rain on plans without gridded rain. Untested: 2D boundary-line stage
+  hydrographs, SI-unit models, HEC-RAS 6.x engines, Windows, Linux x86-64 natively.
+- Structure flows are rates at the window's end. HEC-RAS keeps no cumulative volume for structures, so none is
+  offered; groundwater interflow volumes are the flow integrated at the plan's output interval, not at each
+  computation step.
+- No `mark()` yet: volumes come since the start and over the last update.
+
+## Tests
+
+```bash
+uv sync
+uv run pytest                                # unit tests; engine tests where the engine and models are present
+HECRAS_BMI_SLOW=1 uv run pytest              # and the 2D models
+uv run python tools/bmi_conformance.py baldeagle-1d    # CSDMS's BMI tests (or any other staged model)
+```
+
+Tests that run HEC-RAS need the engine (`HECRAS_ENGINE`, default `work/engines/7.0.1`) and HEC's example models
+staged by `tools/stage_model.py` into `HECRAS_BMI_MODELS` (default `work/models`); without them they are skipped.
+The staged names and plans are listed in `tools/stage_model.py`.
+Neither is in this repository.
 
 ## Layout
 
-- `src/hecras_bmi/plan.py`: the window, restart and series patcher for `.b##` and the plan HDF.
-- `scripts/extract_linux_engine.py`: HEC's Linux engines from the Windows installer.
-- `scripts/rasunsteady.sh`: runs HEC's Linux `RasGeomPreprocess`/`RasUnsteady` on a plan.
-- `scripts/preprocess.py`: ras-commander's Docker preprocessing. Its Wine image does not run on Apple
-  silicon: Docker hands Wine to qemu, which fails on Wine's fixed memory mappings.
-- `scripts/restart_test.py`, `scripts/compare_restart.py`: the test above (`CASE=1d|2d`; `PRISTINE`,
-  `RESTART_OUT` override the plan and output folders).
-- `scripts/perturb_restart.py`: nudges the restart file's flows and reruns a day.
-- `tests/`: the patcher against Windows HEC-RAS's own `.b01` files.
-- `work/` (not committed): HEC's example projects, installers, engines and run folders.
+- `src/hecras_bmi/`: `bmi.py` (the BMI), `plan.py` (writes each window's `.b##` and plan HDF), `engine.py` (runs
+  HEC's Linux engine), `geometry.py` (grids), `units.py`.
+- `tools/`: staging a model (`stage_model.py`; `graft_geometry.py` for a model whose terrain isn't at hand),
+  taking one model's files out of a remote zip (`fetch_zip_members.py`), the conformance tests.
+- `scripts/`: the restart tests (`linked_test.py` runs any staged model unbroken and daily through the BMI and
+  compares every result series), `read_source.py` (which file the engine reads each boundary from) and the Linux
+  engine's extraction (`docs/restart-tests.md`).
+- `docs/`: HEC-RAS notes, restart tests, a production model (`real-models.md`: FEMA's Brushy Creek BLE).
+
+## License
+
+BSD 3-Clause (LICENSE). HEC-RAS itself is HEC's, under HEC's terms.

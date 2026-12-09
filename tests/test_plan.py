@@ -7,11 +7,14 @@ oracle_R.b01: the same for day 2, starting from day 1's restart file.
 from datetime import datetime
 from pathlib import Path
 
+import pytest
+
 from hecras_bmi.plan import Window, patch_b, rst_name
 
 DATA = Path(__file__).parent / "data"
 ORIGIN = datetime(1999, 2, 18)
-# ras-commander turns detailed logging on in the base plan; the GUI-made files have it off.
+# ras-commander turns detailed logging on in the base plan; the GUI-made files have it off, as the patcher
+# writes it unless asked (Window.detailed_log).
 LOG_LINE = {"       T-3.4E+38 3.4E+38", "       F       0       0"}
 
 
@@ -31,9 +34,7 @@ def test_restart_name_uses_2400_for_midnight():
 def test_day_one_matches_windows():
     got = lines(patch_b(read("base.b01"), Window(datetime(1999, 2, 18), datetime(1999, 2, 19), ORIGIN)))
     ref = lines(read("oracle_W.b01"))
-    assert len(got) == len(ref)
-    diff = [(g, r) for g, r in zip(got, ref) if g != r]
-    assert all({g, r} <= LOG_LINE for g, r in diff), diff
+    assert got == ref  # line for line, the detailed-log line included
 
 
 def test_day_two_matches_windows_outside_the_series():
@@ -70,3 +71,51 @@ def test_window_pairs_interpolates_edges():
     assert window_pairs([(0, 100), (8760, 100)], 24, 48) == [(24, 100.0, False), (48, 100.0, False)]
     # points on an edge are copied as they are
     assert window_pairs([(0, 0), (1, 10), (2, 20)], 1, 1.5) == [(1, 10, True), (1.5, 15.0, False)]
+
+
+def test_constant_series_in_b():
+    from hecras_bmi.plan import Window, patch_b
+    w = Window(datetime(1999, 2, 19), datetime(1999, 2, 20), datetime(1999, 2, 18),
+               constant_b={"Upstream Flow Hydrograph - River: Bald Eagle  Reach: Loc Hav  RS: 138154.4": 1234.5678})
+    lines = patch_b(read("base.b01"), w).split("\r\n")
+    i = next(k for k, l in enumerate(lines) if l.startswith("Upstream Flow Hydrograph"))
+    assert lines[i + 1] == "       2"
+    assert lines[i + 2] == "       0" + "1234.568" + "      24" + "1234.568"  # full 8-character fields touch
+
+
+def test_flow_boundaries_1d():
+    from hecras_bmi.plan import flow_boundaries
+    (b,) = flow_boundaries(read("base.b01"))
+    assert b.id == "River: Bald Eagle  Reach: Loc Hav  RS: 138154.4"
+    assert b.b_header is not None and b.hdf_name is None
+    # volume of a linear series: trapezoids between points, in flow x hours
+    t0, t1 = b.pairs[0][0], b.pairs[2][0]
+    assert b.volume(t0, t1) == pytest.approx((b.pairs[0][1] + 2 * b.pairs[1][1] + b.pairs[2][1]) / 2)
+
+
+def test_series_keys_and_kinds():
+    from hecras_bmi.plan import find_series
+    got = [(s.kind, s.key) for s in find_series(lines(read("base.b01")))]
+    assert got == [("gate", "Gate: Bald Eagle Loc Hav 81500 / Gate #1"),
+                   ("flow", "Upstream Flow Hydrograph - River: Bald Eagle  Reach: Loc Hav  RS: 138154.4")]
+
+
+def test_stage_and_groundwater_series_are_found():
+    from hecras_bmi.plan import find_series
+    text = ["Downstream Stage Hydrograph - River: R  Reach: A  RS: 0", "       2", "       0    59.3       1   59.67",
+            "Ground Water Interflows", "       1", "      10      16       2     .15", "Ground Water Stage Time Series",
+            "       2", "       0      65       1   65.04"]
+    got = [(s.kind, s.key, s.n) for s in find_series(text)]
+    assert got == [("stage", "Downstream Stage Hydrograph - River: R  Reach: A  RS: 0", 2),
+                   ("groundwater", "Ground Water Stage Time Series [10 16 2 .15]", 2)]
+
+
+def test_constant_gate_opening_sets_the_group_length():
+    key = "Gate: Bald Eagle Loc Hav 81500 / Gate #1"
+    w = Window(datetime(1999, 2, 19), datetime(1999, 2, 20), ORIGIN, constant_b={key: 1.64042})
+    got = lines(patch_b(read("base.b01"), w))
+    g = next(k for k, l in enumerate(got) if l.startswith("Gate:Gate #1"))
+    assert got[g + 1] == "       2"
+    assert got[g + 2] == "       0 1.64042      24 1.64042"
+    n = next(k for k, l in enumerate(got) if l.startswith("Number of Gate Groups"))
+    assert got[n + 1].split()[1] == "2"   # the longest gate series in the window

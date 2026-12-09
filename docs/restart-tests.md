@@ -1,0 +1,161 @@
+# Restart tests (Dec 9, 2026)
+
+The tests that showed HEC-RAS can be stepped one window at a time through its own restart files, before
+the BMI was written. The scripts are in `scripts/`; they run on the models in `work/` (not committed).
+
+## 1D restart test
+
+Model: Bald Eagle Creek, HEC's 1D unsteady example (178 cross sections, 10 bridges, a gated inline
+dam; 18 Feb 1999 00:00 to 24 Feb 1999 05:00 at a 2-minute step, with a 50,000 cfs flood wave).
+
+Steps:
+
+1. **Preprocess once on Windows.** Windows HEC-RAS 7.0.1 in a Parallels Windows 11 ARM VM, through
+   ras-commander 0.126.0's `RasPreprocess`, writes the plan HDF (`.p01.tmp.hdf`), the boundary file
+   (`.b01`) and the geometry file (`.x01`). The VM's `RASGeomPreprocess.exe` failed with 0xC0000135
+   (a DLL not found), so the geometry tables were made on Linux instead (step 3). It took 47 s.
+2. **Get HEC's Linux engines without Windows.** `scripts/extract_linux_engine.py` unpacks them from
+   HEC's "HEC-RAS 7.0.1 with Linux" installer (InstallShield stream, then the MSI through msitools).
+3. **Run on the Mac.** HEC's Linux `RasGeomPreprocess` and `RasUnsteady` run in an x86_64 Rocky Linux 8
+   container under Rosetta (`scripts/rasunsteady.sh`). The whole plan solves in about 15 s.
+4. **Patch each day.** `hecras_bmi.plan` writes each window's `.b01` and plan HDF from the full-length
+   files. The format was read from Windows HEC-RAS's own output with the restart options set in its
+   files, and the day-1 file the patcher writes matches Windows' line for line (`tests/`).
+5. **Run the chain.** `scripts/restart_test.py` runs the plan unbroken, then as seven windows (six days
+   and five hours), each started from the previous window's restart file.
+   `scripts/compare_restart.py` compares them hour by hour at every cross section, bridge and the dam.
+
+Results (the daily chain against the unbroken run, hourly output, all 178 cross sections):
+
+| window | max \|dQ\| (cfs) | mean \|dQ\| (cfs) | max \|dWS\| (ft) | flow range (cfs) |
+|---|---|---|---|---|
+| day 0 (no restart) | 0.00 | 0.000 | 0.00000 | 1,236 to 34,876 |
+| day 1 | 3.26 | 0.163 | 0.00012 | 3,320 to 50,000 |
+| day 2 | 40.49 | 0.463 | 0.00098 | 7,854 to 42,909 |
+| day 3 | 14.15 | 0.420 | 0.00055 | 4,952 to 24,804 |
+| day 4 | 4.09 | 0.242 | 0.00043 | 2,190 to 13,470 |
+| day 5 | 3.30 | 0.169 | 0.00006 | 1,359 to 4,626 |
+| day 6 (5 h) | 2.68 | 0.162 | 0.00006 | 1,279 to 3,001 |
+
+- **Restarts are close, not bit for bit.**
+  - The first window is identical to the unbroken run.
+  - After a restart, water surfaces agree within 0.001 ft, which is float32 rounding at about 600 ft.
+  - Flows agree within 0.25% at the worst instant (40 cfs on the flood's recession) and within
+    0.5 cfs on average.
+  - The differences follow the flood wave and do not grow from day to day.
+  - Outlet volume over the run agrees within 0.0004%.
+  - Nothing is missing from the restart; flows lose precision in it (next section).
+- **One output artifact.** The first output instant of a restarted window reports channel velocity as 0
+  at some sections. Take each shared instant from the earlier window.
+- **Cost.** About 3 s of solver time per day here (15.4 s unbroken for the whole run), plus about 0.8 s
+  per day to start the container. That is under Rosetta emulation; on x86 Linux it would be faster.
+- **One preprocessing per model.** Windows is needed once per model to write the three files. After
+  that, every window is patched and run on Linux.
+
+## What the restart drops
+
+Nothing is missing; flows are stored at single precision.
+
+- **The restart file's layout.** HEC-RAS 7.0.1 writes one record per cross section:
+  - water surface as a double;
+  - flow as a single;
+  - the previous time step's water surface and flow as singles;
+  - the river station, river and reach names.
+
+  So a restarted window starts from flows rounded to about seven significant digits.
+- **Runs are deterministic.** Two unbroken runs are bit-for-bit identical, so the differences come
+  only from the restart.
+- **Any nudge of that size gives the same difference.** Scaling every flow in day 1's restart file by
+  1e-7 (about single-precision rounding) moves day 2 by 3.1 cfs at the default tolerance and
+  4.3 cfs at a tight one. That is the same size as the restart differences (3.3 and 4.4 cfs).
+  Nudges 100 times larger barely move it further (4.9 cfs), so this is the model's noise floor,
+  not error that builds up (`scripts/perturb_restart.py`).
+- **The iteration tolerance sets the floor.** The solver stops iterating when water surfaces change by
+  less than 0.01 ft, so a tiny difference settles out at the tolerance's scale.
+  - With the tolerance at 0.0001 ft and up to 40 iterations, the worst flow difference falls from
+    40.5 to 5.0 cfs, and water surface from 0.0010 to 0.0004 ft.
+  - Solver time rises from 15.4 to 26.4 s for the whole run.
+  - The remaining few cfs sit in the pool above the dam, where a tiny stage change over a large area
+    is a measurable volume.
+- **For coupling.** A restart is as good as the model's own response to a rounding-sized perturbation.
+  A coupled model's inputs change far more than that each day. Tighten the tolerance where the
+  differences matter.
+
+## 2D restart test
+
+HEC's `BaldEagleCrkMulti2D` example, plan p03 ("Single 2D Area - Internal Dam Structure"), with its dam
+breach turned off so it is a plain three-day flood through a gated dam.
+- **The model.** One 2D area of 18,066 cells (19,597 with boundary cells), diffusion wave, 30 s steps,
+  an upstream inflow line, two normal-depth outlets, and the gated dam as a structure inside the mesh.
+- **The run.** Windows preprocessed it once in the VM, then the same Linux engine on the Mac ran it
+  unbroken and as three daily windows (`CASE=2d`).
+
+| | unbroken vs daily chain |
+|---|---|
+| Day 1 | identical |
+| Cell water surface, days 2-3 | 99.8% of values bit-identical; 8 cells differ by more than 0.001 ft, worst 0.037 ft |
+| Face velocity, days 2-3 | 84-94% bit-identical; worst 0.08 ft/s |
+| Volume in the area | within 0.016 acre-ft of about 230,000 (single-precision rounding) |
+| Outlet and inflow totals | within float rounding (0.002-0.02 cfs) |
+| Solver time | 520 s unbroken, 549 s as three windows (+5%) |
+
+- **Closer than 1D.** The restart carries the 2D state almost exactly.
+  - The only cells that differ sit within 600 ft of the upstream inflow line, at the far end of the mesh
+    from the dam.
+  - The inflow's total matches, but its split across the line's faces differs by up to 6.4 cfs on a
+    restart. So the inflow line's per-face split is the one piece of state a restart does not carry
+    exactly.
+  - Differences there grow from day 2 to day 3 (0.004 to 0.037 ft), but stay local.
+- **Restart files are bigger.** 463 KB per restart here, against 16 KB for the 1D model.
+- **The patcher now interpolates at window edges.** This plan's inflow is two points a year apart
+  (`0 100 8760 100`), so a day's window has no points inside it. The patcher writes values interpolated
+  at both edges, in the `.b##` file and the plan HDF. The two Windows `.b01` reference tests still
+  pass.
+- **One core.** HEC's Linux 2D engine ran single-threaded here (`OMP_NUM_THREADS=1` in
+  `rasunsteady.sh`). More cores would shorten both runs alike.
+
+## 1D linked to 2D and storage areas
+
+HEC's `BaldEagleCrkMulti2D` example, plan p13 ("PMF with Multi 2D Areas"), with its two breaches turned off: a
+1D river (192 cross sections, 8 bridges, the gated dam) joined to three 2D areas (974, 1,191 and 1,955 cells) and
+three storage areas by eleven lateral structures, a storage area joined to a 2D area, and seven lateral inflows.
+Three days at 30 s steps. Run through the BMI itself, once as a single window and once a day at a time
+(`scripts/linked_test.py`, with `keep_results`), and every result series compared at every 30-minute output.
+
+| | daily vs one window |
+|---|---|
+| Day 1 | identical |
+| River water surface, days 2-3 | within 0.002 ft |
+| 2D cell water surface | within 0.02 ft (85-99.8% bit-identical by area) |
+| Storage area water surface | within 0.012 ft |
+| Each lateral structure's water over a day | within 0.16% |
+| River flow | within 91 cfs at the worst instant (0.035% of the peak) |
+| Time | 155 s as one window, 153 s as three |
+
+- Days 2 and 3 run as fast as the unbroken run: the restart adds nothing measurable here.
+- The largest relative differences are in face velocities in the 2D area the river floods through (0.17 ft/s at
+  worst) and in one lateral structure's flow (13 cfs), both on the flood wave.
+- Found on the way: the patcher didn't know the `Lateral Inflow Time Series` heading this plan uses, so those
+  series would not have been cut to the window; and it looked up gate series by line numbers taken before the
+  file shrank. Both fixed, with tests.
+
+## Stage boundaries, groundwater interflow and rain
+
+Run the same way (`scripts/linked_test.py`, one window against daily windows):
+
+| Model | Daily vs one window |
+|---|---|
+| MixedFlow plan 02 (stage boundary downstream), 4 days | water surface within 0.00002 ft, flow within 0.002 cfs |
+| GroundwaterInterac plan 01 (interflow to two reaches and two ponds), 3 days | interflow within 0.0001 cfs, water surface within 0.00002 ft |
+| BaldEagleCrkMulti2D plan 06 (gridded rain, curve-number infiltration), first 2 days | 2D water surface within 0.0007 ft (99.9% bit-identical); each day's rain and infiltration per cell within 0.0000015 in; cell velocities within 0.003 ft/s |
+
+- Infiltration carries across a restart: each day's infiltration matches the unbroken run's to single precision.
+- In the rain model, ghost cells (the boundary cells past the 18,066 real ones, which the BMI leaves out) read 0
+  velocity at some outputs of a restarted run; real cells don't.
+- Two days run as one window in 333 s and as two in 342 s.
+
+## Open questions
+
+- Why a 2D inflow line's per-face split changes on restart, and whether more cores behave as well.
+- Lateral inflows, gridded rain on 2D areas and the groundwater interflow boundary, which neither model has.
+- The VM's Windows `RASGeomPreprocess.exe` failure (a missing DLL, probably a runtime library).

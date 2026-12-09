@@ -1,24 +1,40 @@
+[build-system]
+requires = ["hatchling>=1.26"]
+build-backend = "hatchling.build"
+
 [project]
 name = "hecras-bmi"
-version = "0.1.0"
-description = "Add your description here"
+version = "0.1.0.dev0"
+description = "HEC-RAS unsteady flow through the Basic Model Interface (BMI 2.0), stepped through HEC-RAS's own restart files, in SI units"
 readme = "README.md"
-authors = [
-    { name = "drmerlot", email = "andrewsommerlot@gmail.com" }
-]
-requires-python = ">=3.12"
-dependencies = [
-    "h5py>=3.16.0",
-    "numpy>=2.5.5",
-    "pandas>=3.1.2",
-    "ras-commander==0.126.0",
+requires-python = ">=3.11"
+license = "BSD-3-Clause"
+license-files = ["LICENSE"]
+authors = [{ name = "Northline Hydrology", email = "info@northlinehydrology.com" }]
+dependencies = ["bmipy>=2.0", "numpy>=1.24", "h5py>=3.8"]
+keywords = ["hydrology", "hydraulics", "HEC-RAS", "BMI", "Basic Model Interface", "model coupling"]
+classifiers = [
+    "Development Status :: 2 - Pre-Alpha",
+    "Intended Audience :: Science/Research",
+    "Programming Language :: Python :: 3",
+    "Topic :: Scientific/Engineering :: Hydrology",
 ]
 
-[build-system]
-requires = ["uv_build>=0.11.6,<0.12.0"]
-build-backend = "uv_build"
+[project.urls]
+Homepage = "https://github.com/northlinehydrology/hecras-bmi"
+Issues = "https://github.com/northlinehydrology/hecras-bmi/issues"
 
 [dependency-groups]
-dev = [
-    "pytest>=9.2.0",
-]
+dev = ["pytest>=7", "bmi-tester>=0.5.10"]
+# the exploratory scripts: preprocessing through ras-commander
+scripts = ["ras-commander==0.126.0", "pandas>=2"]
+
+[tool.uv]
+default-groups = ["dev", "scripts"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/hecras_bmi"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = ["slow: runs a 2D model for minutes (set HECRAS_BMI_SLOW=1)"]

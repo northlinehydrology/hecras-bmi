@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import math
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -57,9 +57,16 @@ def _fields(line: str) -> list[str]:
 
 @dataclass
 class Series:
-    """A (hour, value) series block: the count line and the data lines after it."""
+    """A (hour, value) series block: the count line and the data lines after it.
+
+    ``key`` names the series uniquely in its file: the line above its count, with what sets it apart where that
+    line repeats (a gate's group, a groundwater interflow's location line). ``kind`` is flow, stage, gate or
+    groundwater.
+    """
     count_idx: int
     n: int
+    key: str = ""
+    kind: str = ""
 
     @property
     def data_lines(self) -> int:
@@ -71,20 +78,34 @@ def _series_after(lines: list[str], header_idx: int, skip: int) -> Series:
     return Series(i, int(lines[i].split()[0]))
 
 
+_FLOW = re.compile(r"^(Upstream Flow Hydrograph|Flow Hydrograph|Lateral Inflow Hydrograph|Lateral Inflow Time Series"
+                   r"|Uniform Lateral Inflow)")
+_STAGE = re.compile(r"^(Downstream Stage Hydrograph|Upstream Stage Hydrograph|Stage Hydrograph|Internal Stage Hydrograph)")
+
+
 def find_series(lines: list[str]) -> list[Series]:
-    """Every timed series in the .b file: gate openings and boundary hydrographs."""
+    """Every timed series in the .b file: gate openings, flow and stage hydrographs, groundwater stages."""
     out = []
     for i, line in enumerate(lines):
         if line.startswith("Time Series of Gate Opening Data for:"):
             # flag line, then one 'Gate:' line per gate followed by its series
+            group = " ".join(line.split(":", 1)[1].split())
             j = i + 2
             while j < len(lines) and lines[j].startswith("Gate:"):
                 s = _series_after(lines, j, 0)
+                s.key, s.kind = f"Gate: {group} / {lines[j].split(':', 1)[1].strip()}", "gate"
                 out.append(s)
                 j = s.count_idx + 1 + s.data_lines
-        elif re.match(r"^(Upstream Flow Hydrograph|Stage Hydrograph|Flow Hydrograph|Lateral Inflow Hydrograph"
-                      r"|Uniform Lateral Inflow|Stage and Flow Hydrograph|Groundwater Interflow)", line):
-            out.append(_series_after(lines, i, 0))
+        elif line.startswith("Ground Water Stage Time Series"):
+            # the line above holds the interflow's location: cross section indexes (or storage area), distance, K
+            s = _series_after(lines, i, 0)
+            s.key, s.kind = f"{line.strip()} [{' '.join(lines[i - 1].split())}]", "groundwater"
+            out.append(s)
+        elif _FLOW.match(line) or _STAGE.match(line) or line.startswith("Stage and Flow Hydrograph"):
+            s = _series_after(lines, i, 0)
+            s.key = line.strip()
+            s.kind = "stage" if _STAGE.match(line) else "flow"
+            out.append(s)
     return out
 
 
@@ -127,8 +148,7 @@ def _slice_pairs(tokens: list[str], h0: float, h1: float) -> list[tuple[float, s
 
 
 def _hour_field(h: float) -> str:
-    s = f"{int(round(h))}" if abs(h - round(h)) < 1e-9 else f"{h:g}"
-    return s.rjust(W)
+    return fmt8(h)  # HEC's own style: 0, 24, .25, 1.25
 
 
 def _format_pairs(pairs: list[tuple[float, str]]) -> list[str]:
@@ -145,6 +165,15 @@ class Window:
     origin: datetime  # start of the plan's full simulation (hour 0 of the source series)
     write_restart: bool = True
     restart_file: str | None = None  # read initial conditions from this restart file
+    # series held constant over the window, in the model's units: .b series key -> value, HDF name -> value
+    constant_b: dict[str, float] = field(default_factory=dict)
+    constant_hdf: dict[str, float] = field(default_factory=dict)
+    # HEC-RAS's detailed computation log (.bco##): off unless asked for. ras-commander's preprocessing turns it
+    # on, and for a 1D/2D model it is over 100 MB a window.
+    detailed_log: bool = False
+    # rain held over the window, per 2D area: one rate per cell in the precipitation's depth units per hour,
+    # NaN where the plan's own rain stays (gridded precipitation only)
+    rain: dict[str, np.ndarray] = field(default_factory=dict)
 
 
 def patch_b(text: str, w: Window) -> str:
@@ -154,23 +183,26 @@ def patch_b(text: str, w: Window) -> str:
 
     # series first (line counts change), from the bottom up so indices stay valid
     series = sorted(find_series(lines), key=lambda s: s.count_idx, reverse=True)
-    new_lengths = {}
+    gate_lengths = []
     for s in series:
         tokens = []
         for line in lines[s.count_idx + 1: s.count_idx + 1 + s.data_lines]:
             tokens += _fields(line)
-        pairs = _slice_pairs(tokens[: 2 * s.n], h0, h1)
+        if s.key in w.constant_b:
+            v = fmt8(w.constant_b[s.key])
+            pairs = [(0.0, v), (h1 - h0, v)]
+        else:
+            pairs = _slice_pairs(tokens[: 2 * s.n], h0, h1)
         lines[s.count_idx] = str(len(pairs)).rjust(W)
         lines[s.count_idx + 1: s.count_idx + 1 + s.data_lines] = _format_pairs(pairs)
-        new_lengths[s.count_idx] = len(pairs)
+        if lines[s.count_idx - 1].startswith("Gate:"):
+            gate_lengths.append(len(pairs))
 
     for i, line in enumerate(lines):
         if line.startswith("Number of Gate Groups"):
             f = lines[i + 1].split()
             if int(f[0]) > 0:
-                gate_n = [n for idx, n in new_lengths.items()
-                          if any(lines[k].startswith("Gate:") for k in range(max(0, idx - 1), idx))]
-                f[1] = str(max(gate_n)) if gate_n else f[1]
+                f[1] = str(max(gate_lengths)) if gate_lengths else f[1]
                 lines[i + 1] = "".join(x.rjust(W) for x in f)
             break
 
@@ -185,6 +217,10 @@ def patch_b(text: str, w: Window) -> str:
                 i += 1
             if w.write_restart:
                 out.append(f"  Time to write IC      = {f'{h1 - h0:g}.'.rjust(W)}{'0'.rjust(W)}")
+        elif line.startswith("Log File Information") and i + 1 < len(lines):
+            out.append(line)
+            i += 1
+            out.append(lines[i] if w.detailed_log else "       F       0       0")
         elif line.startswith("  Start Date/Time"):
             out.append(f"  Start Date/Time       = {ras_date(w.start)}")
         elif line.startswith("  End Date/Time"):
@@ -237,8 +273,12 @@ def patch_hdf(path: Path, w: Window, source: Path | None = None) -> None:
             full = (src["Event Conditions/Unsteady/Boundary Conditions"][name] if src else ds)[()]
             if full.ndim != 2 or full.shape[1] != 2:
                 continue
-            pts = window_pairs([(float(t), float(v)) for t, v in full], d0, d1)
-            keep = np.array([(t - d0, v) for t, v, _ in pts], dtype=np.float64)
+            if name.split("/")[-1] in w.constant_hdf:
+                v = w.constant_hdf[name.split("/")[-1]]
+                keep = np.array([(0.0, v), (d1 - d0, v)], dtype=np.float64)
+            else:
+                pts = window_pairs([(float(t), float(v)) for t, v in full], d0, d1)
+                keep = np.array([(t - d0, v) for t, v, _ in pts], dtype=np.float64)
             attrs = dict(ds.attrs)
             del bc[name]
             nd = bc.create_dataset(name, data=keep.astype(full.dtype), maxshape=(None, full.shape[1]),
@@ -247,5 +287,173 @@ def patch_hdf(path: Path, w: Window, source: Path | None = None) -> None:
                 nd.attrs[k] = v
             nd.attrs["Start Date"] = np.bytes_(ras_date(w.start))
             nd.attrs["End Date"] = np.bytes_(ras_date(w.end))
+        if w.rain:
+            _patch_rain(h, w, (src or h)["Event Conditions/Meteorology/Precipitation"])
     if src:
         src.close()
+
+
+# ---------------------------------------------------------------- rain
+
+def gridded_rain(h: h5py.File) -> h5py.Group | None:
+    """The plan's gridded precipitation, if it has one (Event Conditions/Meteorology/Precipitation)."""
+    p = h.get("Event Conditions/Meteorology/Precipitation")
+    if p is None or "Values" not in p or "2D Flow Areas" not in p:
+        return None
+    mode = p.attrs.get("Mode", b"")
+    return p if (mode.decode() if isinstance(mode, bytes) else str(mode)).strip() == "Gridded" else None
+
+
+def rain_stamps(p: h5py.Group) -> list[datetime]:
+    return [datetime.strptime(t.decode().strip().split(".")[0], "%d%b%Y %H:%M:%S") for t in p["Timestamp"][()]]
+
+
+def cell_rain(p: h5py.Group, area: str) -> np.ndarray:
+    """Each cell's rain at each stamp, as HEC-RAS spreads the raster to it: (stamps, cells), depth per period."""
+    a = p["2D Flow Areas"][area]
+    info, idx, wt = a["Cell Info"][()], a["Cell Indexes"][()], a["Cell Weights"][()]
+    v = p["Values"][()]
+    return np.add.reduceat(v[:, idx].astype(np.float64) * wt, info[:, 0], axis=1)
+
+
+def _patch_rain(h: h5py.File, w: Window, src: h5py.Group) -> None:
+    """Replace the raster with one column per 2D cell, weight 1, so each cell's rain can be set on its own.
+
+    Each cell keeps the rain HEC-RAS gave it from the raster (the same per-cell values, so a window with nothing
+    set runs as before: tested bit-identical), except where ``w.rain`` sets a rate: there every stamp in the
+    window gets rate x its period. Faces take the mean of their real cells. Tested on HEC-RAS 7.0.1: RasUnsteady
+    reads these values from the plan HDF, not the DSS file named beside them.
+    """
+    p = h["Event Conditions/Meteorology/Precipitation"]
+    stamps = rain_stamps(src)
+    hours = np.diff([0.0] + [(t - stamps[0]).total_seconds() / 3600 for t in stamps])
+    if len(stamps) > 1:
+        hours[0] = hours[1]
+    inside = np.array([w.start < t <= w.end for t in stamps])
+    cols, off = [], 0
+    for area in src["2D Flow Areas"]:
+        per = cell_rain(src, area)
+        n = per.shape[1]
+        rate = w.rain.get(area)
+        if rate is not None:
+            rate = np.asarray(rate, dtype=np.float64)
+            for k in np.where(inside)[0]:
+                per[k] = np.where(np.isnan(rate), per[k], rate * hours[k])
+        a = p["2D Flow Areas"][area]
+        for k in ("Cell Info", "Cell Indexes", "Cell Weights", "Face Info", "Face Indexes", "Face Weights"):
+            if k in a:
+                del a[k]
+        a["Cell Info"] = np.stack([np.arange(n), np.ones(n)], 1).astype(np.int32)
+        a["Cell Indexes"] = (off + np.arange(n)).astype(np.int32)
+        a["Cell Weights"] = np.ones(n, np.float32)
+        fc = h[f"Geometry/2D Flow Areas/{area}/Faces Cell Indexes"][()]
+        real = (fc >= 0) & (fc < n)
+        cnt = real.sum(1)
+        a["Face Info"] = np.stack([np.concatenate([[0], np.cumsum(cnt)[:-1]]), cnt], 1).astype(np.int32)
+        a["Face Indexes"] = (fc[real] + off).astype(np.int32)
+        a["Face Weights"] = np.repeat(1.0 / np.maximum(cnt, 1), cnt).astype(np.float32)
+        cols.append(per)
+        off += n
+    values = np.concatenate(cols, 1).astype(np.float32)
+    del p["Values"]
+    p.create_dataset("Values", data=values, chunks=True, maxshape=(None, values.shape[1]))
+    p.attrs["Raster Cols"] = np.int32(values.shape[1])
+    p.attrs["Raster Rows"] = np.int32(1)
+
+
+# ---------------------------------------------------------------- boundaries
+
+FLOW_KINDS = ("Upstream Flow Hydrograph", "Flow Hydrograph", "Lateral Inflow Hydrograph", "Lateral Inflow Time Series",
+              "Uniform Lateral Inflow")
+
+# plan-HDF boundary groups by the kind of series they hold
+_HDF_KIND = {"Flow Hydrographs": "flow", "Lateral Inflow Hydrographs": "flow", "Uniform Lateral Inflow Hydrographs": "flow",
+             "Stage Hydrographs": "stage", "Ground Water Inflows": "groundwater"}
+
+
+@dataclass
+class Boundary:
+    """A timed boundary series: where the engine reads it (its .b key, its plan-HDF dataset, or both), its kind
+    (flow, stage, gate or groundwater) and its series."""
+    b_header: str | None
+    hdf_name: str | None
+    pairs: list[tuple[float, float]]   # (hours from the plan's start, value in model units)
+    kind: str = "flow"
+
+    @property
+    def id(self) -> str:
+        if self.hdf_name:
+            return self.hdf_name
+        if self.kind == "gate":
+            return self.b_header
+        return self.b_header.split(" - ", 1)[-1].strip()
+
+    def value_at(self, hour: float) -> float:
+        return float(np.interp(hour, [t for t, _ in self.pairs], [q for _, q in self.pairs]))
+
+    def volume(self, h0: float, h1: float) -> float:
+        """Integral of the series (linear between points, held past its ends) over [h0, h1], in value x hours."""
+        pts = window_pairs(self.pairs, h0, h1)
+        t = np.array([p[0] for p in pts])
+        q = np.array([p[1] for p in pts])
+        return float(np.sum((q[1:] + q[:-1]) / 2 * np.diff(t)))
+
+
+PLACEHOLDER = "River: Fake River"  # HEC-RAS's stand-in .b entry for a 2D boundary line, whose series is in the HDF
+
+
+def boundaries(b_text: str, hdf_path: Path | None = None) -> list[Boundary]:
+    """The plan's timed boundaries, each with where RasUnsteady reads it.
+
+    Tested on 7.0.1: 1D flow and stage hydrographs, lateral inflows, gate openings and groundwater stages are
+    read from the .b file (a change made only in the plan HDF has no effect; gates have no HDF copy); a 2D
+    boundary line's series is read from the plan HDF, and the .b holds a placeholder for it ("River: Fake River",
+    a constant). A .b series is matched to its HDF copy by its values, so both can be kept in step and the
+    boundary takes HEC-RAS's own name.
+    """
+    lines = b_text.replace("\r\n", "\n").split("\n")
+    out = []
+    for s in find_series(lines):
+        if PLACEHOLDER in s.key:
+            continue
+        tokens = []
+        for line in lines[s.count_idx + 1: s.count_idx + 1 + s.data_lines]:
+            tokens += _fields(line)
+        pairs = [(float(tokens[k]), float(tokens[k + 1])) for k in range(0, 2 * s.n, 2)]
+        out.append(Boundary(s.key, None, pairs, s.kind))
+    if hdf_path is None:
+        return out
+    cands = {}
+    with h5py.File(hdf_path, "r") as h:
+        g = h.get("Event Conditions/Unsteady/Boundary Conditions")
+        if g is not None:
+            for grp in g:
+                kind = _HDF_KIND.get(grp)
+                if kind is None:
+                    continue
+                for name, ds in g[grp].items():
+                    a = ds[()]
+                    if a.ndim == 2 and a.shape[1] == 2:
+                        cands[name] = (kind, a.astype(np.float64))
+    used = set()
+    for b in out:
+        t = np.array([p[0] for p in b.pairs])
+        v = np.array([p[1] for p in b.pairs])
+        for name, (kind, a) in cands.items():
+            if name in used or kind != b.kind or len(a) != len(t):
+                continue
+            if np.allclose(a[:, 0] * 24, t, atol=1e-3) and np.allclose(a[:, 1], v, rtol=1e-4, atol=1e-3):
+                b.hdf_name = name
+                used.add(name)
+                break
+    for name, (kind, a) in cands.items():
+        # an HDF series with no .b copy is a 2D boundary line's (flow or stage); unmatched groundwater copies
+        # are never read
+        if name not in used and kind in ("flow", "stage") and name.startswith("2D:"):
+            out.append(Boundary(None, name, [(float(d) * 24, float(q)) for d, q in a], kind))
+    return out
+
+
+def flow_boundaries(b_text: str, hdf_path: Path | None = None) -> list[Boundary]:
+    """The plan's flow boundaries (``boundaries`` of kind flow)."""
+    return [b for b in boundaries(b_text, hdf_path) if b.kind == "flow"]

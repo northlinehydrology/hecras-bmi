@@ -1,0 +1,18 @@
+# HEC-RAS versions
+
+hecras-bmi runs HEC's own Linux engine, unchanged. It relies on the file formats and behavior in
+`docs/hecras-notes.md`: where the engine reads each boundary, how restart files are named and what they carry, and
+which units the results are in. HEC-RAS is closed source, so these are found by experiment for each version. A
+version is supported only when that has been done and the suite passes on it.
+
+| HEC-RAS | Engine | Status | Tested on |
+|---|---|---|---|
+| 7.0.1 (June 2026) | Linux, from the "with Linux" Windows installer | **In development** | macOS 14 arm64 through Docker (`rockylinux:8`, `linux/amd64`, Rosetta); HEC's Bald Eagle 1D and 2D examples |
+| 6.x | Linux download | Not tested | — |
+| 2025 (alpha) | | Not tested: a new solver | — |
+
+## Platforms
+
+HEC's Linux engine is x86-64. It runs natively on Linux x86-64 (not yet tested here) and through Docker elsewhere.
+Windows HEC-RAS is needed once per model, to preprocess the plan; running windows with the Windows engine is not
+supported yet.
