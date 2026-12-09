@@ -48,7 +48,7 @@ Results (the daily chain against the unbroken run, hourly output, all 178 cross 
     0.5 cfs on average.
   - The differences follow the flood wave and do not grow from day to day.
   - Outlet volume over the run agrees within 0.0004%.
-  - Something in the solver's state is not carried exactly by the restart file; not yet identified.
+  - Nothing is missing from the restart; flows lose precision in it (next section).
 - **One output artifact.** The first output instant of a restarted window reports channel velocity as 0
   at some sections. Take each shared instant from the earlier window.
 - **Cost.** About 3 s of solver time per day here (15.4 s unbroken for the whole run), plus about 0.8 s
@@ -56,9 +56,37 @@ Results (the daily chain against the unbroken run, hourly output, all 178 cross 
 - **One preprocessing per model.** Windows is needed once per model to write the three files. After
   that, every window is patched and run on Linux.
 
+### What the restart drops (Dec 9, 2026)
+
+Nothing is missing; flows are stored at single precision.
+
+- **The restart file's layout.** HEC-RAS 7.0.1 writes one record per cross section:
+  - water surface as a double;
+  - flow as a single;
+  - the previous time step's water surface and flow as singles;
+  - the river station, river and reach names.
+
+  So a restarted window starts from flows rounded to about seven significant digits.
+- **Runs are deterministic.** Two unbroken runs are bit-for-bit identical, so the differences come
+  only from the restart.
+- **Any nudge of that size gives the same difference.** Scaling every flow in day 1's restart file by
+  1e-7 (about single-precision rounding) moves day 2 by 3.1 cfs at the default tolerance and
+  4.3 cfs at a tight one. That is the same size as the restart differences (3.3 and 4.4 cfs).
+  Nudges 100 times larger barely move it further (4.9 cfs), so this is the model's noise floor,
+  not error that builds up (`scripts/perturb_restart.py`).
+- **The iteration tolerance sets the floor.** The solver stops iterating when water surfaces change by
+  less than 0.01 ft, so a tiny difference settles out at the tolerance's scale.
+  - With the tolerance at 0.0001 ft and up to 40 iterations, the worst flow difference falls from
+    40.5 to 5.0 cfs, and water surface from 0.0010 to 0.0004 ft.
+  - Solver time rises from 15.4 to 26.4 s for the whole run.
+  - The remaining few cfs sit in the pool above the dam, where a tiny stage change over a large area
+    is a measurable volume.
+- **For coupling.** A restart is as good as the model's own response to a rounding-sized perturbation.
+  A coupled model's inputs change far more than that each day. Tighten the tolerance where the
+  differences matter.
+
 Open questions:
 
-- Which solver state a restart file drops. That decides whether the differences can be removed.
 - Whether `RasUnsteady` reads the boundary series from the `.b01` file or from the plan HDF. Both are
   patched the same way here.
 - 2D areas, lateral inflows and the groundwater interflow boundary, which this model does not have.
@@ -71,6 +99,8 @@ Open questions:
 - `scripts/rasunsteady.sh`: runs HEC's Linux `RasGeomPreprocess`/`RasUnsteady` on a plan.
 - `scripts/preprocess.py`: ras-commander's Docker preprocessing. Its Wine image does not run on Apple
   silicon: Docker hands Wine to qemu, which fails on Wine's fixed memory mappings.
-- `scripts/restart_test.py`, `scripts/compare_restart.py`: the test above.
+- `scripts/restart_test.py`, `scripts/compare_restart.py`: the test above (`PRISTINE`, `RESTART_OUT` pick
+  the plan and the output folder).
+- `scripts/perturb_restart.py`: nudges the restart file's flows and reruns a day.
 - `tests/`: the patcher against Windows HEC-RAS's own `.b01` files.
 - `work/` (not committed): HEC's example projects, installers, engines and run folders.

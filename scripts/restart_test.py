@@ -2,8 +2,8 @@
 run once unbroken, then as daily pieces, each started from the previous piece's restart file.
 
 usage: uv run python scripts/restart_test.py
-Needs work/pristine (preprocessed plan with Linux geometry tables) and work/engines/7.0.1.
-Writes work/restart/{unbroken,day0..}/ and work/restart/summary.json.
+Needs work/$PRISTINE (default pristine) (preprocessed plan with Linux geometry tables) and work/engines/7.0.1.
+Writes work/$RESTART_OUT (default restart)/{unbroken,day0..}/ and work/restart/summary.json.
 """
 import json
 import shutil
@@ -16,7 +16,9 @@ from hecras_bmi.plan import Window, patch_b, patch_hdf, rst_name
 
 REPO = Path(__file__).resolve().parents[1]
 WORK = REPO / "work"
-OUT = WORK / "restart"
+import os
+OUT = WORK / os.environ.get("RESTART_OUT", "restart")
+PRISTINE = WORK / os.environ.get("PRISTINE", "pristine")
 NAME, PLAN, GEOM = "BaldEagle", "01", "01"
 ORIGIN = datetime(1999, 2, 18)
 END = datetime(1999, 2, 24, 5)
@@ -39,7 +41,7 @@ def solve(folder: Path) -> dict:
 
 def fresh(folder: Path) -> Path:
     shutil.rmtree(folder, ignore_errors=True)
-    shutil.copytree(WORK / "pristine", folder, ignore=shutil.ignore_patterns("io.*", "*.log"))
+    shutil.copytree(PRISTINE, folder, ignore=shutil.ignore_patterns("io.*", "*.log"))
     return folder
 
 
@@ -47,8 +49,8 @@ def main():
     OUT.mkdir(exist_ok=True)
     summary = {"unbroken": solve(fresh(OUT / "unbroken")), "days": []}
 
-    full_b = (WORK / "pristine" / f"{NAME}.b{PLAN}").read_text(errors="replace")
-    full_hdf = WORK / "pristine" / f"{NAME}.p{PLAN}.tmp.hdf"
+    full_b = (PRISTINE / f"{NAME}.b{PLAN}").read_text(errors="replace")
+    full_hdf = PRISTINE / f"{NAME}.p{PLAN}.tmp.hdf"
     t, prev = ORIGIN, None
     k = 0
     while t < END:

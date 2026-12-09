@@ -9,7 +9,8 @@ from pathlib import Path
 import h5py
 import numpy as np
 
-OUT = Path(__file__).resolve().parents[1] / "work" / "restart"
+import os
+OUT = Path(__file__).resolve().parents[1] / "work" / os.environ.get("RESTART_OUT", "restart")
 TS = "Results/Unsteady/Output/Output Blocks/Base Output/Unsteady Time Series"
 VARS = ["Cross Sections/Water Surface", "Cross Sections/Flow", "Cross Sections/Velocity Channel",
         "Cross Sections/Flow Volume Cumulative"]
