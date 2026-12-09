@@ -56,3 +56,17 @@ def test_day_two_continues_the_hydrograph():
     assert got[i + 1].strip() == "25"
     # hour 24 of the full series becomes hour 0 of day 2
     assert got[i + 2][:16] == "       0" + "34875.74"
+
+
+def test_fmt8_fits_hec_fields():
+    from hecras_bmi.plan import fmt8
+    assert [fmt8(x) for x in (1075.53, 25500, 0.0001, 34875.73828, -0.5)] == \
+        [" 1075.53", "   25500", "   .0001", "34875.74", "     -.5"]
+
+
+def test_window_pairs_interpolates_edges():
+    from hecras_bmi.plan import window_pairs
+    # a two-point series spanning a year (HEC's 2D example): a day inside it gets both ends interpolated
+    assert window_pairs([(0, 100), (8760, 100)], 24, 48) == [(24, 100.0, False), (48, 100.0, False)]
+    # points on an edge are copied as they are
+    assert window_pairs([(0, 0), (1, 10), (2, 20)], 1, 1.5) == [(1, 10, True), (1.5, 15.0, False)]

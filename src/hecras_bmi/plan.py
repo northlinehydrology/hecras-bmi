@@ -88,9 +88,42 @@ def find_series(lines: list[str]) -> list[Series]:
     return out
 
 
+def fmt8(v: float) -> str:
+    """A value in an 8-character .b field, with as many decimals as fit (HEC writes 1075.53, 25500, .0001)."""
+    if abs(v - round(v)) < 1e-9 and len(str(int(round(v)))) <= W:
+        return str(int(round(v))).rjust(W)
+    for d in range(6, -1, -1):
+        t = f"{v:.{d}f}".rstrip("0").rstrip(".")
+        t = t.replace("0.", ".", 1) if t.startswith("0.") else t.replace("-0.", "-.", 1)
+        if len(t) <= W:
+            return t.rjust(W)
+    return f"{v:.2E}".rjust(W)
+
+
+def window_pairs(pairs: list[tuple[float, float]], t0: float, t1: float) -> list[tuple[float, float, bool]]:
+    """Points of a linearly interpolated series inside [t0, t1], with values interpolated at either edge
+    that falls between points. Each item is (t, value, copied) where copied marks an original point."""
+    inside = [(t, v, True) for t, v in pairs if t0 - 1e-9 <= t <= t1 + 1e-9]
+    out = list(inside)
+    for edge in (t0, t1):
+        if any(abs(t - edge) < 1e-9 for t, _, _ in inside):
+            continue
+        before = [(t, v) for t, v in pairs if t < edge]
+        after = [(t, v) for t, v in pairs if t > edge]
+        if before and after:
+            (ta, va), (tb, vb) = before[-1], after[0]
+            out.append((edge, va + (vb - va) * (edge - ta) / (tb - ta), False))
+        elif before:  # past the series' end: hold the last value, as HEC-RAS does
+            out.append((edge, before[-1][1], False))
+        elif after:
+            out.append((edge, after[0][1], False))
+    return sorted(out)
+
+
 def _slice_pairs(tokens: list[str], h0: float, h1: float) -> list[tuple[float, str]]:
-    pairs = [(float(tokens[k]), tokens[k + 1]) for k in range(0, len(tokens) - 1, 2)]
-    return [(h - h0, v) for h, v in pairs if h0 - 1e-9 <= h <= h1 + 1e-9]
+    raw = {float(tokens[k]): tokens[k + 1] for k in range(0, len(tokens) - 1, 2)}
+    pairs = [(h, float(v)) for h, v in raw.items()]
+    return [(h - h0, raw[h] if copied else fmt8(v)) for h, v, copied in window_pairs(pairs, h0, h1)]
 
 
 def _hour_field(h: float) -> str:
@@ -202,8 +235,10 @@ def patch_hdf(path: Path, w: Window, source: Path | None = None) -> None:
         for name in timed:
             ds = bc[name]
             full = (src["Event Conditions/Unsteady/Boundary Conditions"][name] if src else ds)[()]
-            keep = full[(full[:, 0] >= d0 - 1e-6) & (full[:, 0] <= d1 + 1e-6)].copy()
-            keep[:, 0] -= d0
+            if full.ndim != 2 or full.shape[1] != 2:
+                continue
+            pts = window_pairs([(float(t), float(v)) for t, v in full], d0, d1)
+            keep = np.array([(t - d0, v) for t, v, _ in pts], dtype=np.float64)
             attrs = dict(ds.attrs)
             del bc[name]
             nd = bc.create_dataset(name, data=keep.astype(full.dtype), maxshape=(None, full.shape[1]),
