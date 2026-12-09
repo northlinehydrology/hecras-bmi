@@ -1,8 +1,9 @@
 """Restart test through the BMI: a plan run as one window against the same plan run a day at a time.
 
-    HECRAS_ENGINE=... uv run python scripts/linked_test.py <model folder> [out folder] [--hours N]
+    HECRAS_ENGINE=... uv run python scripts/linked_test.py <model folder> [out folder] [--hours N] [--step H]
 
---hours runs only the plan's first N hours (a whole number of days, for a long 2D plan).
+--hours runs only the plan's first N hours (for a long 2D plan). --step sets the restarted run's window in
+hours (default 24, a day at a time); shorter windows put restarts inside a storm.
 
 Both runs go through HecRasBmi with keep_results, so every result series HEC-RAS writes (cross sections, 2D
 cells and faces, storage areas, lateral and inline structures, boundary lines) is compared at every output
@@ -25,11 +26,17 @@ from hecras_bmi import HecRasBmi
 
 TS = "Results/Unsteady/Output/Output Blocks/Base Output/Unsteady Time Series"
 args = [a for a in sys.argv[1:]]
-hours = None
-if "--hours" in args:
-    k = args.index("--hours")
-    hours = float(args[k + 1])
+def option(name: str, default: float | None) -> float | None:
+    if name not in args:
+        return default
+    k = args.index(name)
+    value = float(args[k + 1])
     del args[k: k + 2]
+    return value
+
+
+hours = option("--hours", None)
+step_hours = option("--step", 24.0)
 model = Path(args[0]).resolve()
 out = Path(args[1] if len(args) > 1 else Path("work/linked") / model.name).resolve()
 plan = next(model.glob("*.p??.tmp.hdf"))
@@ -65,7 +72,7 @@ def series(f: Path):
 
 
 one, s_one = run("unbroken", None)
-daily, s_daily = run("daily", 86400.0)
+daily, s_daily = run("daily", step_hours * 3600)
 t_u, u = series(one.windows[0]["results"])
 idx = {s: i for i, s in enumerate(t_u)}
 chain = {k: np.full_like(v, np.nan) for k, v in u.items()}
@@ -84,7 +91,7 @@ for k, ref in u.items():
     scale = float(np.nanmax(np.abs(ref))) or 1.0
     report["variables"][k] = {"max_abs_diff": float(np.nanmax(d)), "rel_to_max": float(np.nanmax(d)) / scale,
                               "identical_share": float(np.mean(chain[k] == ref))}
-# cumulative series: each daily window's increase against the unbroken run's over the same day
+# cumulative series: each restarted window's increase against the unbroken run's over the same day
 for k, ref in u.items():
     if "Cumulative" not in k or "Computations" in k:
         continue
@@ -95,7 +102,7 @@ for k, ref in u.items():
             continue
         a, b = idx[t[0]], idx[t[-1]]
         worst = max(worst, float(np.nanmax(np.abs((r[k][-1] - r[k][0]) - (ref[b] - ref[a])))))
-    report["variables"][k + " (daily increase)"] = {"max_abs_diff": worst, "rel_to_max": worst / scale,
+    report["variables"][k + " (window increase)"] = {"max_abs_diff": worst, "rel_to_max": worst / scale,
                                                     "identical_share": float("nan")}
 (out / "compare.json").write_text(json.dumps(report, indent=1))
 print(f"unbroken {s_one:.0f} s, daily {s_daily:.0f} s")
