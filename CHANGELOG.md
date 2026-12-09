@@ -22,3 +22,5 @@ First version, in development.
 - `keep_results`, to keep each window's results.
 - HEC's Linux engine run natively on Linux x86-64 or through Docker elsewhere.
 - `tools/fetch_zip_members.py`: one model's files out of a large remote zip (FEMA's BLE models) by Range requests.
+- `tools/graft_geometry.py`: stages a plan with the model's own 2D geometry tables when its terrain isn't at hand
+  (HEC-RAS 7 can't rewrite an older geometry without it).

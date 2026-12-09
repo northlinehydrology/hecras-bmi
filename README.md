@@ -176,7 +176,8 @@ Neither is in this repository.
 
 - `src/hecras_bmi/`: `bmi.py` (the BMI), `plan.py` (writes each window's `.b##` and plan HDF), `engine.py` (runs
   HEC's Linux engine), `geometry.py` (grids), `units.py`.
-- `tools/`: staging a model, the conformance tests.
+- `tools/`: staging a model (`stage_model.py`; `graft_geometry.py` for a model whose terrain isn't at hand),
+  taking one model's files out of a remote zip (`fetch_zip_members.py`), the conformance tests.
 - `scripts/`: the restart tests (`linked_test.py` runs any staged model unbroken and daily through the BMI and
   compares every result series), `read_source.py` (which file the engine reads each boundary from) and the Linux
   engine's extraction (`docs/restart-tests.md`).
