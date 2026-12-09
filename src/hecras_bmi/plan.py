@@ -171,6 +171,9 @@ class Window:
     # HEC-RAS's detailed computation log (.bco##): off unless asked for. ras-commander's preprocessing turns it
     # on, and for a 1D/2D model it is over 100 MB a window.
     detailed_log: bool = False
+    # rain held over the window, per 2D area: one rate per cell in the precipitation's depth units per hour,
+    # NaN where the plan's own rain stays (gridded precipitation only)
+    rain: dict[str, np.ndarray] = field(default_factory=dict)
 
 
 def patch_b(text: str, w: Window) -> str:
@@ -284,8 +287,78 @@ def patch_hdf(path: Path, w: Window, source: Path | None = None) -> None:
                 nd.attrs[k] = v
             nd.attrs["Start Date"] = np.bytes_(ras_date(w.start))
             nd.attrs["End Date"] = np.bytes_(ras_date(w.end))
+        if w.rain:
+            _patch_rain(h, w, (src or h)["Event Conditions/Meteorology/Precipitation"])
     if src:
         src.close()
+
+
+# ---------------------------------------------------------------- rain
+
+def gridded_rain(h: h5py.File) -> h5py.Group | None:
+    """The plan's gridded precipitation, if it has one (Event Conditions/Meteorology/Precipitation)."""
+    p = h.get("Event Conditions/Meteorology/Precipitation")
+    if p is None or "Values" not in p or "2D Flow Areas" not in p:
+        return None
+    mode = p.attrs.get("Mode", b"")
+    return p if (mode.decode() if isinstance(mode, bytes) else str(mode)).strip() == "Gridded" else None
+
+
+def rain_stamps(p: h5py.Group) -> list[datetime]:
+    return [datetime.strptime(t.decode().strip().split(".")[0], "%d%b%Y %H:%M:%S") for t in p["Timestamp"][()]]
+
+
+def cell_rain(p: h5py.Group, area: str) -> np.ndarray:
+    """Each cell's rain at each stamp, as HEC-RAS spreads the raster to it: (stamps, cells), depth per period."""
+    a = p["2D Flow Areas"][area]
+    info, idx, wt = a["Cell Info"][()], a["Cell Indexes"][()], a["Cell Weights"][()]
+    v = p["Values"][()]
+    return np.add.reduceat(v[:, idx].astype(np.float64) * wt, info[:, 0], axis=1)
+
+
+def _patch_rain(h: h5py.File, w: Window, src: h5py.Group) -> None:
+    """Replace the raster with one column per 2D cell, weight 1, so each cell's rain can be set on its own.
+
+    Each cell keeps the rain HEC-RAS gave it from the raster (the same per-cell values, so a window with nothing
+    set runs as before: tested bit-identical), except where ``w.rain`` sets a rate: there every stamp in the
+    window gets rate x its period. Faces take the mean of their real cells. Tested on HEC-RAS 7.0.1: RasUnsteady
+    reads these values from the plan HDF, not the DSS file named beside them.
+    """
+    p = h["Event Conditions/Meteorology/Precipitation"]
+    stamps = rain_stamps(src)
+    hours = np.diff([0.0] + [(t - stamps[0]).total_seconds() / 3600 for t in stamps])
+    if len(stamps) > 1:
+        hours[0] = hours[1]
+    inside = np.array([w.start < t <= w.end for t in stamps])
+    cols, off = [], 0
+    for area in src["2D Flow Areas"]:
+        per = cell_rain(src, area)
+        n = per.shape[1]
+        rate = w.rain.get(area)
+        if rate is not None:
+            rate = np.asarray(rate, dtype=np.float64)
+            for k in np.where(inside)[0]:
+                per[k] = np.where(np.isnan(rate), per[k], rate * hours[k])
+        a = p["2D Flow Areas"][area]
+        for k in ("Cell Info", "Cell Indexes", "Cell Weights", "Face Info", "Face Indexes", "Face Weights"):
+            if k in a:
+                del a[k]
+        a["Cell Info"] = np.stack([np.arange(n), np.ones(n)], 1).astype(np.int32)
+        a["Cell Indexes"] = (off + np.arange(n)).astype(np.int32)
+        a["Cell Weights"] = np.ones(n, np.float32)
+        fc = h[f"Geometry/2D Flow Areas/{area}/Faces Cell Indexes"][()]
+        real = (fc >= 0) & (fc < n)
+        cnt = real.sum(1)
+        a["Face Info"] = np.stack([np.concatenate([[0], np.cumsum(cnt)[:-1]]), cnt], 1).astype(np.int32)
+        a["Face Indexes"] = (fc[real] + off).astype(np.int32)
+        a["Face Weights"] = np.repeat(1.0 / np.maximum(cnt, 1), cnt).astype(np.float32)
+        cols.append(per)
+        off += n
+    values = np.concatenate(cols, 1).astype(np.float32)
+    del p["Values"]
+    p.create_dataset("Values", data=values, chunks=True, maxshape=(None, values.shape[1]))
+    p.attrs["Raster Cols"] = np.int32(values.shape[1])
+    p.attrs["Raster Rows"] = np.int32(1)
 
 
 # ---------------------------------------------------------------- boundaries
