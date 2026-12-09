@@ -85,11 +85,46 @@ Nothing is missing; flows are stored at single precision.
   A coupled model's inputs change far more than that each day. Tighten the tolerance where the
   differences matter.
 
+### 2D restart test (Dec 9, 2026)
+
+HEC's `BaldEagleCrkMulti2D` example, plan p03 ("Single 2D Area - Internal Dam Structure"), with its dam
+breach turned off so it is a plain three-day flood through a gated dam.
+- **The model.** One 2D area of 18,066 cells (19,597 with boundary cells), diffusion wave, 30 s steps,
+  an upstream inflow line, two normal-depth outlets, and the gated dam as a structure inside the mesh.
+- **The run.** Windows preprocessed it once in the VM, then the same Linux engine on the Mac ran it
+  unbroken and as three daily windows (`CASE=2d`).
+
+| | unbroken vs daily chain |
+|---|---|
+| Day 1 | identical |
+| Cell water surface, days 2-3 | 99.8% of values bit-identical; 8 cells differ by more than 0.001 ft, worst 0.037 ft |
+| Face velocity, days 2-3 | 84-94% bit-identical; worst 0.08 ft/s |
+| Volume in the area | within 0.016 acre-ft of about 230,000 (single-precision rounding) |
+| Outlet and inflow totals | within float rounding (0.002-0.02 cfs) |
+| Solver time | 520 s unbroken, 549 s as three windows (+5%) |
+
+- **Closer than 1D.** The restart carries the 2D state almost exactly.
+  - The only cells that differ sit within 600 ft of the upstream inflow line, at the far end of the mesh
+    from the dam.
+  - The inflow's total matches, but its split across the line's faces differs by up to 6.4 cfs on a
+    restart. So the inflow line's per-face split is the one piece of state a restart does not carry
+    exactly.
+  - Differences there grow from day 2 to day 3 (0.004 to 0.037 ft), but stay local.
+- **Restart files are bigger.** 463 KB per restart here, against 16 KB for the 1D model.
+- **The patcher now interpolates at window edges.** This plan's inflow is two points a year apart
+  (`0 100 8760 100`), so a day's window has no points inside it. The patcher writes values interpolated
+  at both edges, in the `.b##` file and the plan HDF. The two Windows `.b01` reference tests still
+  pass.
+- **One core.** HEC's Linux 2D engine ran single-threaded here (`OMP_NUM_THREADS=1` in
+  `rasunsteady.sh`). More cores would shorten both runs alike.
+
 Open questions:
 
 - Whether `RasUnsteady` reads the boundary series from the `.b01` file or from the plan HDF. Both are
   patched the same way here.
-- 2D areas, lateral inflows and the groundwater interflow boundary, which this model does not have.
+- Why a 2D inflow line's per-face split changes on restart, and whether more cores or a 1D/2D model
+  (lateral structures, storage-area connections) behave as well.
+- Lateral inflows, gridded rain on 2D areas and the groundwater interflow boundary, which neither model has.
 - The VM's Windows `RASGeomPreprocess.exe` failure (a missing DLL, probably a runtime library).
 
 ## Layout
@@ -99,8 +134,8 @@ Open questions:
 - `scripts/rasunsteady.sh`: runs HEC's Linux `RasGeomPreprocess`/`RasUnsteady` on a plan.
 - `scripts/preprocess.py`: ras-commander's Docker preprocessing. Its Wine image does not run on Apple
   silicon: Docker hands Wine to qemu, which fails on Wine's fixed memory mappings.
-- `scripts/restart_test.py`, `scripts/compare_restart.py`: the test above (`PRISTINE`, `RESTART_OUT` pick
-  the plan and the output folder).
+- `scripts/restart_test.py`, `scripts/compare_restart.py`: the test above (`CASE=1d|2d`; `PRISTINE`,
+  `RESTART_OUT` override the plan and output folders).
 - `scripts/perturb_restart.py`: nudges the restart file's flows and reruns a day.
 - `tests/`: the patcher against Windows HEC-RAS's own `.b01` files.
 - `work/` (not committed): HEC's example projects, installers, engines and run folders.
