@@ -8,9 +8,14 @@ initialize doesn't build them on every run (minutes for a 1D/2D model).
 A plan preprocessed by HEC-RAS on Windows (ras-commander's RasPreprocess, or Compute with "Write
 preprocessed files") leaves <project>.p##.tmp.hdf, <project>.b## and <project>.x## beside the project.
 Those three are all RasUnsteady reads. The tests look for staged models in $HECRAS_BMI_MODELS
-(default work/models): baldeagle-1d (HEC's BaldEagle example, plan 01), baldeagle-2d (HEC's
-BaldEagleCrkMulti2D example, plan 03, dam breach off) and baldeagle-1d2d (the same project, plan 13,
-both breaches off).
+(default work/models):
+
+    baldeagle-1d       HEC's BaldEagle example, plan 01
+    baldeagle-2d       BaldEagleCrkMulti2D, plan 03, dam breach off
+    baldeagle-1d2d     BaldEagleCrkMulti2D, plan 13, both breaches off
+    baldeagle-2d-rain  BaldEagleCrkMulti2D, plan 06 (gridded rain, infiltration), with its Precipitation folder
+    mixed-stage        MixedFlow (1D Unsteady Flow Hydraulics), plan 02
+    groundwater        GroundwaterInterac (Applications Guide example 22), plan 01
 """
 
 from __future__ import annotations

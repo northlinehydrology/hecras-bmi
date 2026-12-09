@@ -25,12 +25,25 @@ from bmipy import Bmi
 
 from . import geometry as G
 from .engine import Engine
-from .plan import Boundary, Window, flow_boundaries, fmt8, patch_b, patch_hdf, rst_name
+from .plan import Boundary, Window, boundaries, fmt8, gridded_rain, patch_b, patch_hdf, rst_name
 from .units import Units
 
 TS = "Results/Unsteady/Output/Output Blocks/Base Output/Unsteady Time Series"
 INPUT_FLOW = "boundary_water__volume_flow_rate"
+INPUT_STAGE = "boundary_water_surface__elevation"
+INPUT_GATE = "structure_gate__opening_height"
+INPUT_GW = "groundwater_interflow_water_table__elevation"
+INPUT_RAIN = "atmosphere_water__precipitation_leq-volume_flux"
 LAST_UPDATE = "_last_update"
+GW_FLOW = "groundwater_interflow_water__volume_flow_rate"
+GW_VOL = "groundwater_interflow_water__volume"
+RAIN_DEPTH = "cell_water__precipitation_depth"
+INFIL_DEPTH = "cell_water__infiltration_depth"
+
+# boundary kind -> its input variable and units; held values are kept in the model's units as HEC-RAS reads them
+_KINDS = {"flow": (INPUT_FLOW, "m3 s-1"), "stage": (INPUT_STAGE, "m"), "gate": (INPUT_GATE, "m"),
+          "groundwater": (INPUT_GW, "m")}
+_DEPTH = {"in": 0.0254, "mm": 0.001, "cm": 0.01, "ft": 0.3048, "m": 1.0}
 
 _INTERVAL = {"SEC": 1, "MIN": 60, "HOUR": 3600, "DAY": 86400, "WEEK": 604800}
 
@@ -47,7 +60,12 @@ def _columns(ds) -> dict[str, int]:
     vu = ds.attrs.get("Variable_Unit")
     if vu is None:
         return {}
-    return {(r[0].decode() if isinstance(r[0], bytes) else str(r[0])).strip(): i for i, r in enumerate(vu)}
+    names = [r if vu.ndim == 1 else r[0] for r in vu]   # (name, unit) rows, or names alone (groundwater)
+    return {(n.decode() if isinstance(n, bytes) else str(n)).strip(): i for i, n in enumerate(names)}
+
+
+def _squash(s: str) -> str:
+    return " ".join(s.split())
 
 
 def _attr(a, k: str) -> str:
@@ -156,13 +174,23 @@ class HecRasBmi(Bmi):
         shutil.copy2(self._tmp, self._source)
         self._b_text = self._bfile.read_text(errors="replace")
 
-        self._boundaries: list[Boundary] = flow_boundaries(self._b_text, self._source)
-        self._set = np.full(len(self._boundaries), np.nan)   # held boundary flows, model units as written
+        found = boundaries(self._b_text, self._source)
+        # timed boundaries by kind, and the value each is held at (model units as HEC-RAS reads it; NaN: its own)
+        self._bnd: dict[str, list[Boundary]] = {k: [b for b in found if b.kind == k] for k in _KINDS}
+        self._bnd = {k: v for k, v in self._bnd.items() if v}
+        self._held = {k: np.full(len(v), np.nan) for k, v in self._bnd.items()}
         with h5py.File(self._source, "r") as h:
             self._xs = G.cross_sections(h, self.units.length)
             self._mesh = G.mesh(h, self.units.length)
             self._sa = G.storage_areas(h, self.units.length)
             self._st = G.structures(h, self._xs, self.units.length)
+            rain = gridded_rain(h) if self._mesh is not None else None
+            self._rain_depth = _DEPTH.get(_attr(rain.attrs, "Units").lower()) if rain is not None else None
+            self._rain_areas = set(rain["2D Flow Areas"]) if rain is not None else set()
+            self._infiltration = self._mesh is not None and any(
+                "Infiltration" in h[f"Geometry/2D Flow Areas/{a}"] for a in self._mesh.areas)
+        if self._rain_depth is not None:
+            self._rain_held = np.full(self._mesh.n_cells, np.nan)   # depth units per hour
         self._t = 0.0
         self._restart: str | None = None
         self.windows: list[dict] = []
@@ -205,14 +233,52 @@ class HecRasBmi(Bmi):
             v["structure_water__volume_flow_rate"] = _Var(k, "m3 s-1", nan(n))
             v["structure_headwater_surface__elevation"] = _Var(k, "m", nan(n))
             v["structure_tailwater_surface__elevation"] = _Var(k, "m", nan(n))
-        if self._boundaries:
-            k, n = len(g), len(self._boundaries)
-            with h5py.File(self._source, "r") as h:
-                bx, by = G.boundary_points(h, [b.id for b in self._boundaries], self._xs, u.length)
-            g.append(_Grid("points", [b.id for b in self._boundaries], bx, by))
-            v[INPUT_FLOW] = _Var(k, "m3 s-1", np.array([b.value_at(0.0) * u.flow for b in self._boundaries]))
-            v["boundary_water__volume"] = _Var(k, "m3", np.zeros(n))
-            v["boundary_water__volume" + LAST_UPDATE] = _Var(k, "m3", np.zeros(n))
+        self._ids: dict[str, list[str]] = {}
+        for kind, items in self._bnd.items():
+            name, units = _KINDS[kind]
+            k, n = len(g), len(items)
+            if kind == "gate":
+                ids, bx, by = self._gate_points(items)
+            else:
+                ids = [b.id for b in items]
+                with h5py.File(self._source, "r") as h:
+                    bx, by = G.boundary_points(h, ids, self._xs, u.length, self._sa)
+            self._ids[kind] = ids
+            g.append(_Grid("points", ids, bx, by))
+            v[name] = _Var(k, units, np.array([b.value_at(0.0) * self._factor(kind) for b in items]))
+            if kind == "flow":
+                v["boundary_water__volume"] = _Var(k, "m3", np.zeros(n))
+                v["boundary_water__volume" + LAST_UPDATE] = _Var(k, "m3", np.zeros(n))
+            if kind == "groundwater":
+                v[GW_FLOW] = _Var(k, "m3 s-1", nan(n))
+                v[GW_VOL] = _Var(k, "m3", np.zeros(n))
+                v[GW_VOL + LAST_UPDATE] = _Var(k, "m3", np.zeros(n))
+        if self._rain_depth is not None:
+            k = self.get_var_grid("cell_water_surface__elevation")
+            n = self._mesh.n_cells
+            v[INPUT_RAIN] = _Var(k, "m s-1", nan(n), "face")
+            v[RAIN_DEPTH] = _Var(k, "m", np.zeros(n), "face")
+            v[RAIN_DEPTH + LAST_UPDATE] = _Var(k, "m", np.zeros(n), "face")
+            if self._infiltration:
+                v[INFIL_DEPTH] = _Var(k, "m", np.zeros(n), "face")
+                v[INFIL_DEPTH + LAST_UPDATE] = _Var(k, "m", np.zeros(n), "face")
+
+    def _factor(self, kind: str) -> float:
+        return self.units.flow if kind == "flow" else self.units.length
+
+    def _gate_points(self, items: list[Boundary]):
+        """A gate is named and placed by its structure: 'Inline Structures/Bald Eagle Loc Hav 81500/Gate #1'."""
+        ids, x, y = [], [], []
+        for b in items:
+            group, gate = b.b_header[len("Gate:"):].rsplit(" / ", 1)
+            k = None
+            if self._st is not None:
+                k = next((i for i, sid in enumerate(self._st.ids) if _squash(sid.split("/", 1)[1]) == _squash(group)),
+                         None)
+            ids.append(f"{self._st.ids[k]}/{gate}" if k is not None else f"{group.strip()}/{gate}")
+            x.append(self._st.x[k] if k is not None else np.nan)
+            y.append(self._st.y[k] if k is not None else np.nan)
+        return ids, np.array(x, dtype=float), np.array(y, dtype=float)
 
     # ------------------------------------------------------------------- time
     def update(self) -> None:
@@ -235,15 +301,23 @@ class HecRasBmi(Bmi):
         start = self.start_datetime + timedelta(seconds=t0)
         end = self.start_datetime + timedelta(seconds=t1)
         cb, ch = {}, {}
-        for b, q in zip(self._boundaries, self._set):
-            if np.isnan(q):
-                continue
-            if b.b_header:
-                cb[b.b_header] = q
-            if b.hdf_name:
-                ch[b.hdf_name] = q
+        for kind, items in self._bnd.items():
+            for b, q in zip(items, self._held[kind]):
+                if np.isnan(q):
+                    continue
+                if b.b_header:
+                    cb[b.b_header] = q
+                if b.hdf_name:
+                    ch[b.hdf_name] = q
+        rain = {}
+        if self._rain_depth is not None and not np.all(np.isnan(self._rain_held)):
+            off = 0
+            for a, n in zip(self._mesh.areas, self._mesh.cell_count):
+                if a in self._rain_areas:
+                    rain[a] = self._rain_held[off: off + n]
+                off += n
         w = Window(start, end, self.start_datetime, write_restart=True, restart_file=self._restart,
-                   constant_b=cb, constant_hdf=ch)
+                   constant_b=cb, constant_hdf=ch, rain=rain)
         self._bfile.write_text(patch_b(self._b_text, w).replace("\r\n", "\n"))
         shutil.copy2(self._source, self._tmp)
         patch_hdf(self._tmp, w, source=self._source)
@@ -316,14 +390,64 @@ class HecRasBmi(Bmi):
                         v["structure_headwater_surface__elevation"].value[i] = row[col["Stage HW"]] * u.length
                     if "Stage TW" in col:
                         v["structure_tailwater_surface__elevation"].value[i] = row[col["Stage TW"]] * u.length
-        if self._boundaries:
-            h0, h1 = t0 / 3600, t1 / 3600
-            vol = np.array([(q * (h1 - h0) if not np.isnan(q) else b.volume(h0, h1)) * 3600 * u.flow
-                            for b, q in zip(self._boundaries, self._set)])
-            v["boundary_water__volume" + LAST_UPDATE].value[:] = vol
-            v["boundary_water__volume"].value[:] += vol
-            v[INPUT_FLOW].value[:] = [(q if not np.isnan(q) else b.value_at(h1)) * u.flow
-                                      for b, q in zip(self._boundaries, self._set)]
+            if "groundwater" in self._bnd:
+                self._read_groundwater(ts)
+            if self._rain_depth is not None:
+                self._read_rain(ts, t1 - t0)
+        h0, h1 = t0 / 3600, t1 / 3600
+        for kind, items in self._bnd.items():
+            held = self._held[kind]
+            f = self._factor(kind)
+            v[_KINDS[kind][0]].value[:] = [(q if not np.isnan(q) else b.value_at(h1)) * f for b, q in zip(items, held)]
+            if kind == "flow":
+                vol = np.array([(q * (h1 - h0) if not np.isnan(q) else b.volume(h0, h1)) * 3600 * u.flow
+                                for b, q in zip(items, held)])
+                v["boundary_water__volume" + LAST_UPDATE].value[:] = vol
+                v["boundary_water__volume"].value[:] += vol
+
+    def _read_groundwater(self, ts: h5py.Group) -> None:
+        """Each interflow's flow at the window's end, and its water over the window: HEC-RAS keeps no cumulative
+        volume here, so it is the trapezoid of the flow at each output time."""
+        v, u = self._vars, self.units
+        grp = ts.get("Groundwater Interflow")
+        names = {_squash(n): n for n in (grp if grp is not None else [])}
+        days = ts["Time"][()].astype(np.float64)
+        for i, bid in enumerate(self._ids["groundwater"]):
+            label = bid[3:] if bid.startswith("SA:") else bid.replace("River:", "").replace("Reach:", "").replace(
+                "RS:", "")
+            n = names.get(_squash(label))
+            if n is None:
+                continue
+            sv = grp[n]["Structure Variables"]
+            q = sv[:, _columns(sv).get("Flow", 0)].astype(np.float64) * u.flow
+            vol = float(np.sum((q[1:] + q[:-1]) / 2 * np.diff(days) * 86400))
+            v[GW_FLOW].value[i] = q[-1]
+            v[GW_VOL + LAST_UPDATE].value[i] = vol
+            v[GW_VOL].value[i] += vol
+
+    def _read_rain(self, ts: h5py.Group, seconds: float) -> None:
+        """Each cell's rain (and infiltration) over the window, from HEC-RAS's cumulative depths."""
+        v = self._vars
+        rain, infil = [], []
+        for a, n in zip(self._mesh.areas, self._mesh.cell_count):
+            ga = ts[f"2D Flow Areas/{a}"]
+            for name, out in (("Cell Cumulative Precipitation Depth", rain),
+                              ("Cell Cumulative Infiltration Depth", infil)):
+                ds = ga.get(name)
+                if ds is None:
+                    out.append(np.zeros(n))
+                    continue
+                d = ds[-1, :n].astype(np.float64) - ds[0, :n].astype(np.float64)
+                out.append(d * _DEPTH.get(_attr(ds.attrs, "Units").lower(), self._rain_depth))
+        rain = np.concatenate(rain)
+        v[RAIN_DEPTH + LAST_UPDATE].value[:] = rain
+        v[RAIN_DEPTH].value[:] += rain
+        held = self._rain_held * self._rain_depth / 3600
+        v[INPUT_RAIN].value[:] = np.where(np.isnan(held), rain / seconds, held)
+        if INFIL_DEPTH in v:
+            infil = np.concatenate(infil)
+            v[INFIL_DEPTH + LAST_UPDATE].value[:] = infil
+            v[INFIL_DEPTH].value[:] += infil
 
     def get_current_time(self) -> float:
         return self._t
@@ -356,7 +480,7 @@ class HecRasBmi(Bmi):
         return tuple(self._vars)
 
     def get_input_var_names(self) -> tuple[str, ...]:
-        return (INPUT_FLOW,) if INPUT_FLOW in self._vars else ()
+        return tuple(n for n in (INPUT_FLOW, INPUT_STAGE, INPUT_GATE, INPUT_GW, INPUT_RAIN) if n in self._vars)
 
     def get_input_item_count(self) -> int:
         return len(self.get_input_var_names())
@@ -413,27 +537,46 @@ class HecRasBmi(Bmi):
     def set_value_at_indices(self, name: str, inds: np.ndarray, src: np.ndarray) -> None:
         """Set an input; it holds from the next update until set again.
 
-        ``boundary_water__volume_flow_rate`` (m3 s-1) replaces the boundary's hydrograph with a constant flow
-        over each following update. HEC-RAS takes the flow as written in its files (eight characters in the
-        .b file, single precision in the plan HDF); reading the variable back gives that value, and
-        ``boundary_water__volume_last_update`` the water it put in.
+        - ``boundary_water__volume_flow_rate`` (m3 s-1): a flow boundary or lateral inflow, as a constant flow over
+          each following update; ``boundary_water__volume_last_update`` gives the water it put in.
+        - ``boundary_water_surface__elevation`` (m): a stage boundary.
+        - ``structure_gate__opening_height`` (m, at least 0): a gate's opening.
+        - ``groundwater_interflow_water_table__elevation`` (m): the groundwater stage behind an interflow; HEC-RAS
+          computes the flow from it (``groundwater_interflow_water__volume_flow_rate`` and ``..._volume``).
+        - ``atmosphere_water__precipitation_leq-volume_flux`` (m s-1, at least 0): rain on each 2D cell, for plans
+          with gridded precipitation; NaN gives a cell back the plan's own rain.
+
+        Each replaces the plan's own series over the window. HEC-RAS takes values as written in its files (eight
+        characters in the .b file, single precision in the plan HDF); reading a variable back gives that value.
         """
         self._check_open()
-        if name != INPUT_FLOW or name not in self._vars:
+        if name not in self.get_input_var_names():
             raise KeyError(f"{name!r} isn't an input; inputs are {self.get_input_var_names()}")
         inds = np.atleast_1d(np.asarray(inds, dtype=int))
         src = np.broadcast_to(np.asarray(src, dtype=np.float64), inds.shape)
+        if name == INPUT_RAIN:
+            ok = np.isnan(src) | (src >= 0)
+            if not np.all(ok):
+                raise ValueError(f"{name}: rain must be at least 0 (NaN for the plan's own)")
+            model = np.where(np.isnan(src), np.nan, (src * 3600 / self._rain_depth).astype(np.float32))
+            self._rain_held[inds] = model
+            self._vars[name].value[inds] = model * self._rain_depth / 3600
+            return
         if not np.all(np.isfinite(src)):
             raise ValueError(f"{name}: values must be finite")
+        kind = next(k for k, (n, _) in _KINDS.items() if n == name)
+        if kind == "gate" and np.any(src < 0):
+            raise ValueError(f"{name}: gate openings must be at least 0")
+        f = self._factor(kind)
         for i, q in zip(inds, src):
-            b = self._boundaries[i]
-            model = q / self.units.flow
+            b = self._bnd[kind][i]
+            model = q / f
             if b.b_header:
                 model = float(fmt8(model))           # what the .b file holds
             else:
                 model = float(np.float32(model))     # what the plan HDF holds
-            self._set[i] = model
-            self._vars[INPUT_FLOW].value[i] = model * self.units.flow
+            self._held[kind][i] = model
+            self._vars[name].value[i] = model * f
 
     # ----------------------------------------------------------------- grids
     def _grid(self, grid: int) -> _Grid:

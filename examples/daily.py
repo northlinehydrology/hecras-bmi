@@ -24,7 +24,7 @@ m.initialize(str(plan))
 ids = m.object_ids(m.get_var_grid("cross_section_water_surface__elevation"))
 rs = np.array([float(i.split("/")[-1].strip("*")) for i in ids])
 dam = int(np.argmin(np.where(rs > 81500, rs, np.inf)))   # the section just upstream of the dam (RS 81500)
-b = m._boundaries[0]
+b = m._bnd["flow"][0]   # the plan's own inflow series
 print(f"{'day':>3} {'inflow set':>11} {'in (m3)':>14} {'out (m3)':>14} {'stage at dam (m)':>17} {'run (s)':>8}")
 day = 0
 while m.get_current_time() < m.get_end_time():

@@ -3,6 +3,9 @@
 1D: BaldEagle plan 01 (178 cross sections, bridges, a gated dam), about 3-8 s of solver time a day.
 2D: BaldEagleCrkMulti2D plan 03 with the breach off (18,066 cells), minutes a day: slow tests.
 1D/2D: the same project's plan 13 with its breaches off (a river linked to 2D and storage areas), seconds a window.
+Stage: HEC's MixedFlow plan 02 (a stage hydrograph downstream). Groundwater: Applications Guide example 22,
+GroundwaterInterac plan 01 (interflow to two reaches and two storage areas). Rain: BaldEagleCrkMulti2D plan 06
+(gridded rain and infiltration on the 18,066-cell 2D area), about a minute a 6-hour window: slow.
 """
 
 from __future__ import annotations
@@ -22,7 +25,7 @@ B_VOL = "boundary_water__volume"
 
 def test_metadata_1d(make_bmi):
     m = make_bmi("baldeagle-1d")
-    assert m.get_input_var_names() == (QB,)
+    assert m.get_input_var_names() == (QB, "structure_gate__opening_height")
     assert m.get_time_units() == "s" and m.get_start_time() == 0.0
     assert m.get_end_time() == 149 * 3600
     assert m.get_time_step() == DAY
@@ -39,7 +42,7 @@ def test_metadata_1d(make_bmi):
     assert m.get_grid_x(gb, np.empty(1))[0] == pytest.approx(x[0])
     # states are NaN until HEC-RAS has run; the input reads the plan's own flow
     assert np.isnan(m.get_value_ptr(WS)).all()
-    assert m.get_value_ptr(QB)[0] == pytest.approx(m._boundaries[0].pairs[0][1] * FT3)
+    assert m.get_value_ptr(QB)[0] == pytest.approx(m._bnd["flow"][0].pairs[0][1] * FT3)
 
 
 def test_time_checks(make_bmi):
@@ -146,3 +149,66 @@ def test_linked_1d_2d(make_bmi):
         assert np.isfinite(m.get_value_ptr(name)).all(), name
     # the run folder doesn't fill with HEC-RAS's detailed log (over 100 MB a window for this model)
     assert not any(f.stat().st_size > 50e6 for f in m.run_dir.iterdir())
+
+
+def test_stage_boundary(make_bmi):
+    m = make_bmi("mixed-stage", time_step=6 * 3600.0)
+    s = "boundary_water_surface__elevation"
+    assert s in m.get_input_var_names()
+    assert m.object_ids(m.get_var_grid(s)) == ["River: Mixed Reach  Reach: Mixed Reach  RS: 0.00000"]
+    own = m.get_value_ptr(s)[0]
+    m.set_value(s, np.array([own + 0.5]))
+    m.update()
+    held = m.get_value_ptr(s)[0]
+    assert held == pytest.approx(own + 0.5, abs=1e-5)                  # as written in the .b file
+    assert m.get_value_ptr(WS)[-1] == pytest.approx(held, abs=1e-5)    # the downstream section is at it
+
+
+def test_gate_opening(make_bmi):
+    import h5py
+    m = make_bmi("baldeagle-1d")
+    g = "structure_gate__opening_height"
+    assert m.object_ids(m.get_var_grid(g)) == ["Inline Structures/Bald Eagle Loc Hav 81500/Gate #1"]
+    with pytest.raises(ValueError):
+        m.set_value(g, np.array([-1.0]))
+    m.set_value(g, np.array([0.5]))
+    m.update()
+    with h5py.File(m.run_dir / "BaldEagle.p01.tmp.hdf", "r") as h:
+        gate = h["Results/Unsteady/Output/Output Blocks/Base Output/Unsteady Time Series/Inline Structures/"
+                 "Bald Eagle Loc Hav 81500/Gate Groups/Gate #1"][()]
+    assert gate[:, 1] * 0.3048 == pytest.approx(np.full(len(gate), m.get_value_ptr(g)[0]), abs=1e-6)
+
+
+def test_groundwater_interflow(make_bmi):
+    m = make_bmi("groundwater", time_step=6 * 3600.0)
+    w, q = "groundwater_interflow_water_table__elevation", "groundwater_interflow_water__volume_flow_rate"
+    ids = m.object_ids(m.get_var_grid(w))
+    assert ids == ["River: Fall River  Reach: Upper Reach  RS: 10.3 to 9.9",
+                   "River: Fall River  Reach: Lower Reach  RS: 9.7 to 9.4", "SA: Upper Pond", "SA: Lower Pond"]
+    m.update()
+    sa = m.object_ids(m.get_var_grid("storage_area_water_surface__elevation")).index("Upper Pond")
+    pond = m.get_value_ptr("storage_area_water_surface__elevation")[sa]
+    k = ids.index("SA: Upper Pond")
+    # a water table above the pond feeds it: HEC-RAS's sign is positive from the pond into the ground
+    m.set_value_at_indices(w, np.array([k]), np.array([pond + 2.0]))
+    m.update()
+    assert m.get_value_ptr(q)[k] < 0 and m.get_value_ptr("groundwater_interflow_water__volume_last_update")[k] < 0
+    m.set_value_at_indices(w, np.array([k]), np.array([pond - 2.0]))
+    m.update()
+    assert m.get_value_ptr(q)[k] > 0 and m.get_value_ptr("groundwater_interflow_water__volume_last_update")[k] > 0
+
+
+@pytest.mark.slow
+def test_rain_on_cells(make_bmi):
+    m = make_bmi("baldeagle-2d-rain", time_step=6 * 3600.0)
+    r = "atmosphere_water__precipitation_leq-volume_flux"
+    depth = "cell_water__precipitation_depth_last_update"
+    assert m.get_var_grid(r) == m.get_var_grid("cell_water__depth") and m.get_var_location(r) == "face"
+    n = m.get_grid_face_count(m.get_var_grid(r))
+    rate = np.full(n, np.nan)
+    rate[: n // 2] = 10 / 1000 / 3600            # 10 mm an hour on half the cells; the rest keep the plan's rain
+    m.set_value(r, rate)
+    m.update()
+    assert m.get_value_ptr(depth)[: n // 2] == pytest.approx(np.full(n // 2, 0.06), rel=1e-6)
+    assert m.get_value_ptr(depth)[n // 2:].mean() < 0.03
+    assert (m.get_value_ptr("cell_water__infiltration_depth_last_update") <= m.get_value_ptr(depth) + 1e-9).all()

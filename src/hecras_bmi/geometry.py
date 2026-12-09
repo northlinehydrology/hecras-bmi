@@ -132,8 +132,10 @@ def mesh(h: h5py.File, length: float) -> Mesh | None:
                 cat(cx) * length, cat(cy) * length, cat(cz) * length, np.array(ax) * length, np.array(ay) * length)
 
 
-def boundary_points(h: h5py.File, ids: list[str], xs: CrossSections | None, length: float):
-    """A point for each flow boundary: a 2D boundary line's midpoint, or a 1D boundary's cross section."""
+def boundary_points(h: h5py.File, ids: list[str], xs: CrossSections | None, length: float,
+                    sa: "Points | None" = None):
+    """A point for each boundary: a 2D boundary line's midpoint, a 1D boundary's cross section (midway between
+    the two for a reach, 'RS: 10.3 to 9.9'), or a storage area's centroid ('SA: Upper Pond')."""
     lines = {}
     g = h.get("Geometry/Boundary Condition Lines")
     if g is not None and "Attributes" in g:
@@ -148,14 +150,20 @@ def boundary_points(h: h5py.File, ids: list[str], xs: CrossSections | None, leng
         if bid.startswith("2D:") and "BCLine:" in bid:
             area, line = bid[3:].split("BCLine:")
             pt = lines.get((area.strip(), line.strip()), pt)
+        elif bid.startswith("SA:") and sa is not None and bid[3:].strip() in sa.ids:
+            k = sa.ids.index(bid[3:].strip())
+            pt = (sa.x[k] / length, sa.y[k] / length)
         elif bid.startswith("River:") and xs is not None:
             river = bid.split("River:")[1].split("Reach:")[0].strip()
             reach = bid.split("Reach:")[1].split("RS:")[0].strip()
-            rs = bid.split("RS:")[1].strip()
-            for k, (r, c, s) in enumerate(zip(xs.river, xs.reach, xs.station)):
-                if (r, c, s) == (river, reach, rs):
-                    pt = (xs.x[k] / length, xs.y[k] / length)
-                    break
+            found = []
+            for rs in bid.split("RS:")[1].split(" to "):
+                for k, (r, c, s) in enumerate(zip(xs.river, xs.reach, xs.station)):
+                    if (r, c, s) == (river, reach, rs.strip()):
+                        found.append((xs.x[k] / length, xs.y[k] / length))
+                        break
+            if found:
+                pt = (float(np.mean([f[0] for f in found])), float(np.mean([f[1] for f in found])))
         x.append(pt[0])
         y.append(pt[1])
     return np.array(x) * length, np.array(y) * length
