@@ -1,7 +1,7 @@
 """Restart test: Bald Eagle Creek (HEC-RAS 7.0.1 example, 1D unsteady with bridges and a gated dam)
 run once unbroken, then as daily pieces, each started from the previous piece's restart file.
 
-usage: uv run python scripts/restart_test.py
+usage: [CASE=1d|2d] uv run python scripts/restart_test.py
 Needs work/$PRISTINE (default pristine) (preprocessed plan with Linux geometry tables) and work/engines/7.0.1.
 Writes work/$RESTART_OUT (default restart)/{unbroken,day0..}/ and work/restart/summary.json.
 """
@@ -17,11 +17,20 @@ from hecras_bmi.plan import Window, patch_b, patch_hdf, rst_name
 REPO = Path(__file__).resolve().parents[1]
 WORK = REPO / "work"
 import os
-OUT = WORK / os.environ.get("RESTART_OUT", "restart")
-PRISTINE = WORK / os.environ.get("PRISTINE", "pristine")
-NAME, PLAN, GEOM = "BaldEagle", "01", "01"
-ORIGIN = datetime(1999, 2, 18)
-END = datetime(1999, 2, 24, 5)
+
+CASES = {
+    # HEC's 1D example: 178 cross sections, 10 bridges, a gated inline dam
+    "1d": dict(name="BaldEagle", plan="01", geom="01", origin=datetime(1999, 2, 18), end=datetime(1999, 2, 24, 5),
+               pristine="pristine", out="restart"),
+    # HEC's 2D example, plan p03 with its dam breach off: one 2D area (~18,000 cells), a gated dam
+    "2d": dict(name="BaldEagleDamBrk", plan="03", geom="09", origin=datetime(1999, 1, 1, 12),
+               end=datetime(1999, 1, 4, 12), pristine="pristine2d", out="restart2d"),
+}
+CASE = CASES[os.environ.get("CASE", "1d")]
+NAME, PLAN, GEOM = CASE["name"], CASE["plan"], CASE["geom"]
+ORIGIN, END = CASE["origin"], CASE["end"]
+OUT = WORK / os.environ.get("RESTART_OUT", CASE["out"])
+PRISTINE = WORK / os.environ.get("PRISTINE", CASE["pristine"])
 
 
 def solve(folder: Path) -> dict:
@@ -47,7 +56,10 @@ def fresh(folder: Path) -> Path:
 
 def main():
     OUT.mkdir(exist_ok=True)
-    summary = {"unbroken": solve(fresh(OUT / "unbroken")), "days": []}
+    if os.environ.get("SKIP_UNBROKEN") and (OUT / "unbroken").exists():
+        summary = {"unbroken": "kept", "days": []}
+    else:
+        summary = {"unbroken": solve(fresh(OUT / "unbroken")), "days": []}
 
     full_b = (PRISTINE / f"{NAME}.b{PLAN}").read_text(errors="replace")
     full_hdf = PRISTINE / f"{NAME}.p{PLAN}.tmp.hdf"
