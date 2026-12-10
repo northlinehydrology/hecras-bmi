@@ -1,5 +1,8 @@
 # hecras-bmi
 
+[![test](https://github.com/northlinehydrology/hecras-bmi/actions/workflows/test.yml/badge.svg)](https://github.com/northlinehydrology/hecras-bmi/actions/workflows/test.yml)
+[![nightly](https://github.com/northlinehydrology/hecras-bmi/actions/workflows/nightly.yml/badge.svg)](https://github.com/northlinehydrology/hecras-bmi/actions/workflows/nightly.yml)
+
 A Basic Model Interface ([BMI 2.0](https://bmi.readthedocs.io), CSDMS) for HEC-RAS unsteady flow, 1D, 2D or both.
 It steps HEC's own solver one window at a time through HEC-RAS's restart files, so a driver can run HEC-RAS a day
 at a time alongside other models.
