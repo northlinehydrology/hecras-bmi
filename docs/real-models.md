@@ -65,6 +65,10 @@ each window started from the previous one's restart file. Hourly output, every c
   window got up to 0.053 in more rain per cell than the unbroken run, outflow was 1.2% off and 2,821 cells were more
   than 0.1 ft off at hour 12. `plan.window_days` now snaps the re-timed times to whole seconds. A residual remains
   (0.013 in) because even the unbroken run assigns the 1-minute storm to its steps through float32 times.
+  Keeping each time on the same side of its exact minute as in the unbroken run, instead of snapping, made it
+  worse (6–12 h window at hour 12: rain off by up to 0.0065 in against 0.0011, 61 cells more than a foot off
+  against 43), so HEC-RAS's own step times aren't exact either, and how it rounds them isn't visible from outside.
+  Snapping stays.
 - **The far cells are the model's own.** 140 cells are more than a foot off at some hour; most for one to three
   hours, as often lower as higher, scattered over the whole basin rather than in one place. They are the cells
   HEC-RAS itself finds hardest: in the unbroken run, 21 of them are in the top 0.1% of cells by water surface
