@@ -41,3 +41,36 @@ face and one face point, so the boundary line's face points are taken from the o
 
 The staged plan runs on HEC's Linux engine under Rosetta at about 140 s per simulated hour, so a day of the storm
 takes about 55 minutes.
+
+## Restart results
+
+The first 18 hours (the storm's first half and the rise of the flood), run through the BMI unbroken and as three
+6-hour windows (`scripts/linked_test.py work/models/brushy-ble work/linked/brushy-ble-6h --hours 18 --step 6`),
+each window started from the previous one's restart file. Hourly output, every cell.
+
+| | windows vs unbroken |
+|---|---|
+| First window (0–6 h) | identical |
+| Outflow at the boundary | peak 28,049 cfs vs 27,895 at hour 18 (0.55%); within 154 cfs at every hour |
+| Cell water surface, 99% of cells | within 0.024 ft at every hour |
+| Cells more than 0.1 ft off | at most 353 of 403,801 (hour 14) |
+| Cells more than 1 ft off | at most 50 (hour 14), up to 12.3 ft |
+| Rain per cell over a window | within 0.013 in (0.12%) |
+| Infiltration per cell over a window | within 0.008 in |
+| Time | 4,606 s unbroken, 6,292 s as three windows |
+
+- **Rain timing.** HEC-RAS reads a plan-HDF series' times from the window's start and ignores the series' own
+  Start Date, so each window's series is re-timed. The first version kept the single-precision rounding the times
+  had at their old position, which tipped which minute some of HEC-RAS's 30 s steps took rain from: a 6-hour
+  window got up to 0.053 in more rain per cell than the unbroken run, outflow was 1.2% off and 2,821 cells were more
+  than 0.1 ft off at hour 12. `plan.window_days` now snaps the re-timed times to whole seconds. A residual remains
+  (0.013 in) because even the unbroken run assigns the 1-minute storm to its steps through float32 times.
+- **The far cells.** Up to 50 cells differ by more than a foot during and after the storm's peak. Where they are and
+  why is open; one at hour 12 held 6.2 ft in the windowed run and 1.4 ft unbroken, which looks like a depression
+  that filled in one run and not yet in the other. The differences don't grow from window to window: the count of
+  cells over 0.1 ft falls from 353 at hour 14 to 152 at hour 18.
+- **Cost.** The three windows took 942, 1,149 and 1,166 s, 6,292 s in all against 4,606 s unbroken: 37% more,
+  for the restart and the windows' starts under Rosetta. On a model this size, windows of a day or more keep that
+  share down.
+
+The earlier run without the snap is kept beside it for comparison (`work/linked/brushy-ble-6h`, not committed).

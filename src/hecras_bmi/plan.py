@@ -141,6 +141,18 @@ def window_pairs(pairs: list[tuple[float, float]], t0: float, t1: float) -> list
     return sorted(out)
 
 
+def window_days(t: float, d0: float) -> float:
+    """A plan-HDF series time (days from the plan's start) as days from the window's start, to the nearest second.
+
+    HEC-RAS reads these times relative to the simulation start, not the series' Start Date, so each window's series
+    is re-timed. The stored times are single precision, and their rounding depends on where they sit: 0.2506944
+    days (06:01) carries an error of up to a few milliseconds that, moved to 0.00069444 days, it would otherwise keep.
+    HEC-RAS's computation steps fall on the series' times (two 30 s steps a minute), and which interval a step takes
+    rain from turns on that rounding: on FEMA's Brushy Creek storm, re-timing without the snap put 0.053 in more
+    rain into a 6-hour window than the unbroken run gave it; with it, 0.004 in (docs/real-models.md)."""
+    return round((t - d0) * 86400.0) / 86400.0
+
+
 def _slice_pairs(tokens: list[str], h0: float, h1: float) -> list[tuple[float, str]]:
     raw = {float(tokens[k]): tokens[k + 1] for k in range(0, len(tokens) - 1, 2)}
     pairs = [(h, float(v)) for h, v in raw.items()]
@@ -278,7 +290,7 @@ def patch_hdf(path: Path, w: Window, source: Path | None = None) -> None:
                 keep = np.array([(0.0, v), (d1 - d0, v)], dtype=np.float64)
             else:
                 pts = window_pairs([(float(t), float(v)) for t, v in full], d0, d1)
-                keep = np.array([(t - d0, v) for t, v, _ in pts], dtype=np.float64)
+                keep = np.array([(window_days(t, d0), v) for t, v, _ in pts], dtype=np.float64)
             attrs = dict(ds.attrs)
             del bc[name]
             nd = bc.create_dataset(name, data=keep.astype(full.dtype), maxshape=(None, full.shape[1]),

@@ -13,7 +13,8 @@ if HEC asks. It contains no HEC software: you install HEC-RAS yourself, under HE
 
 **Status:** in development, not released. Tested on HEC-RAS 7.0.1's Linux engine with six of HEC's examples
 (Bald Eagle Creek in 1D; in 2D with an internal dam; as a 1D river linked to 2D and storage areas; in 2D with
-gridded rain and infiltration; a mixed-flow reach with a stage boundary; and the groundwater interflow example),
+gridded rain and infiltration; a mixed-flow reach with a stage boundary; and the groundwater interflow example)
+and one of FEMA's production 2D models (Brushy Creek, Texas),
 on macOS (Apple silicon, through Docker) only (COMPATIBILITY.md).
 
 ## Why
@@ -37,6 +38,9 @@ closely (`docs/restart-tests.md`):
 - **Stage boundary and groundwater interflow (1D):** water surfaces within 0.00002 ft, interflows within 0.0001 cfs.
 - **2D with rain and infiltration:** water surfaces within 0.0007 ft; each day's rain and infiltration per cell to
   single precision.
+- **A production 2D model** (FEMA's Brushy Creek BLE, 403,801 cells, the 1% storm in 6-hour windows): 99% of cell
+  water surfaces within 0.024 ft and peak outflow within 0.55%, but up to 50 cells off by more than a foot during
+  the storm (`docs/real-models.md`).
 
 ## How it works
 
@@ -153,7 +157,8 @@ keep_results = false            # keep each window's results HDF in run_dir/resu
 - One plan per model. Each update is a run of HEC's engine. On one core under Rosetta, a day takes about 2.4 s for
   the 1D example (Docker's start included), under a minute for the linked 1D/2D one, and minutes for the 18,000-cell
   2D one.
-- Restarts are close, not exact (above).
+- Restarts are close, not exact (above). On a large 2D model restarted inside a sharp storm, a few cells can differ
+  by feet; check the cells that matter to you against an unbroken run.
 - Not settable yet: rating curves and normal depth, rules, internal stage and flow boundaries, gridded
   evapotranspiration and wind, and rain on plans without gridded rain. Untested: 2D boundary-line stage
   hydrographs, SI-unit models, HEC-RAS 6.x engines, Windows, Linux x86-64 natively.

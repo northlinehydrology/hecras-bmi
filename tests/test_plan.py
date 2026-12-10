@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from hecras_bmi.plan import Window, patch_b, rst_name
+from hecras_bmi.plan import Window, patch_b, rst_name, window_days
 
 DATA = Path(__file__).parent / "data"
 ORIGIN = datetime(1999, 2, 18)
@@ -119,3 +119,12 @@ def test_constant_gate_opening_sets_the_group_length():
     assert got[g + 2] == "       0 1.64042      24 1.64042"
     n = next(k for k, l in enumerate(got) if l.startswith("Number of Gate Groups"))
     assert got[n + 1].split()[1] == "2"   # the longest gate series in the window
+
+
+def test_window_days_snaps_single_precision_times_to_seconds():
+    import numpy as np
+    stored = np.float32(361 / 1440)                 # 06:01 as a plan HDF holds it: a few ms off
+    assert abs((float(stored) - 0.25) * 86400 - 60) > 1e-4
+    got = window_days(float(stored), 0.25)
+    assert got * 86400 == pytest.approx(60, abs=1e-9)
+    assert np.float32(got) == np.float32(1 / 1440)  # stored as the window's own 06:01 would be
