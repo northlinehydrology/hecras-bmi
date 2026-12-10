@@ -18,6 +18,9 @@ First version, in development.
 - Storage areas (water surface, volume, net inflow) and structures (flow, headwater and tailwater) for models
   linking 1D rivers to 2D and storage areas.
 - Lateral and uniform lateral inflows as flow boundaries.
+- A window's plan-HDF series times are snapped to whole seconds when re-timed to the window, so HEC-RAS assigns a
+  1-minute rain series to its steps as in an unbroken run (it had kept the single-precision rounding of their old
+  position).
 - Each cell's rain and infiltration reported on plans with a precipitation hydrograph on a 2D area, not only on
   plans with gridded rain (rain is settable only on the latter).
 - HEC-RAS's detailed computation log off in each window (over 100 MB a window for a linked model).
