@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from hecras_bmi.plan import Window, patch_b, rst_name, window_days
+from hecras_bmi.plan import Window, as_unbroken, interval_seconds, patch_b, rst_name, takes_next, window_days
 
 DATA = Path(__file__).parent / "data"
 ORIGIN = datetime(1999, 2, 18)
@@ -128,3 +128,29 @@ def test_window_days_snaps_single_precision_times_to_seconds():
     got = window_days(float(stored), 0.25)
     assert got * 86400 == pytest.approx(60, abs=1e-9)
     assert np.float32(got) == np.float32(1 / 1440)  # stored as the window's own 06:01 would be
+
+
+def test_takes_next_matches_the_probe():
+    # measured on HEC-RAS 7.0.1 (docs/real-models.md): with a point every 30 s from the run's start, the steps ending
+    # on points 47, 55 and 65 take the next interval and the ones between don't
+    got = [k for k in range(1, 70) if takes_next(30 * k)]
+    assert got == [47, 55, 65]
+    assert [takes_next(60 * j) for j in (47, 55, 65)] == [True] * 3     # the same points at 1 minute
+
+
+def test_windows_choose_as_the_unbroken_run():
+    step, h0 = 30, 6
+    for j in range(1, 361):                       # 1-minute points in a 6-12 h window
+        sec_abs = h0 * 3600 + 60 * j
+        t = as_unbroken(60 * j / 86400, h0 / 24, step)
+        sec = round(t * 86400)
+        if sec % step == 0:
+            chose = takes_next(sec)
+        else:                                     # moved a second: the step ending at 60 j now lies past it or before it
+            chose = sec < 60 * j
+        assert chose == takes_next(sec_abs)
+        assert abs(sec - 60 * j) <= 1
+
+
+def test_interval_seconds():
+    assert interval_seconds("30SEC") == 30 and interval_seconds("1HOUR") == 3600 and interval_seconds("2MIN") == 120
