@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- CSDMS's BMI conformance tests (bmi-tester, every stage, with its unit checks) in CI, on every push and each night,
+  on three small examples of HEC's now in the repository (`tests/data/models`), with HEC-RAS 7.0.1's Linux engine
+  taken out of HEC's installer; the suite runs there with the engine too. bmi-tester is pinned to CSDMS's main
+  (e2d626a), whose checks know BMI 2.0's `points` grids, so none is left out.
+
 ## 0.1.0 (2026-12-09)
 
 First version, in development.

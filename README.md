@@ -182,8 +182,16 @@ uv run python tools/bmi_conformance.py baldeagle-1d    # CSDMS's BMI tests (or a
 
 Tests that run HEC-RAS need the engine (`HECRAS_ENGINE`, default `work/engines/7.0.1`) and HEC's example models
 staged by `tools/stage_model.py` into `HECRAS_BMI_MODELS` (default `work/models`); without them they are skipped.
-The staged names and plans are listed in `tools/stage_model.py`.
-Neither is in this repository.
+The staged names and plans are listed in `tools/stage_model.py`. The engine isn't in this repository. Three small
+examples are, staged and preprocessed, in `tests/data/models` (7.4 MB: `baldeagle-1d`, `mixed-stage`,
+`groundwater`); the 2D ones are too large to keep here.
+
+CI runs the tests that need no HEC-RAS on Linux, macOS and Windows, and on Linux, with HEC-RAS 7.0.1's Linux engine
+taken out of HEC's installer (`scripts/extract_linux_engine.py`), the whole suite on the three small examples and
+CSDMS's BMI conformance tests (bmi-tester, every stage, with its unit checks) on each, on every push and each night.
+HEC's six staged examples, the 2D ones included, pass every stage of the conformance tests locally (Dec 10, 2026,
+bmi-tester at CSDMS's main e2d626a). FEMA's Brushy Creek model wasn't run: its staged plan has no geometry tables,
+so each of the tests' initializes preprocesses its geometry, over an hour each under Rosetta.
 
 ## Layout
 

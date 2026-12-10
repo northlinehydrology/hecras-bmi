@@ -1,6 +1,11 @@
-# The tests that need no HEC-RAS: the window patcher against HEC-RAS's own files, units and boundary parsing, on
-# Linux, macOS and Windows. Tests that run HEC's engine skip here: the engine and HEC's example models are not in
-# the repository (README, Tests).
+# test: the tests that need no HEC-RAS: the window patcher against HEC-RAS's own files, units and boundary parsing,
+#   on Linux, macOS and Windows. Tests that run HEC's engine skip there.
+# hec-ras: HEC-RAS 7.0.1's Linux engine, taken out of HEC's "with Linux" installer
+#   (github.com/HydrologicEngineeringCenter/hec-downloads; scripts/extract_linux_engine.py) and kept in the Actions
+#   cache, run natively on Linux x86-64: the whole suite, with the tests that run HEC-RAS on the three small examples
+#   staged in tests/data/models (HEC's Bald Eagle 1D, MixedFlow and groundwater examples, preprocessed), and CSDMS's
+#   BMI conformance tests (bmi-tester, every stage, with its unit checks; tools/bmi_conformance.py) on each. The 2D
+#   examples are too large to keep here (README, Tests).
 
 name: test
 
@@ -26,3 +31,33 @@ jobs:
       - uses: astral-sh/setup-uv@v5
       - run: uv sync --locked --no-default-groups --group dev
       - run: uv run --no-sync pytest -q -rs
+
+  hec-ras:
+    runs-on: ubuntu-latest
+    name: HEC-RAS 7.0.1 on Linux, the staged examples
+    env:
+      RAS_RELEASE: "1.0.46"       # hec-downloads' tag for HEC-RAS 7.0.1
+      RAS_ASSET: HEC-RAS_701_with_Linux_Setup.exe
+      HECRAS_ENGINE: ${{ github.workspace }}/work/engines/7.0.1
+      HECRAS_BMI_MODELS: ${{ github.workspace }}/tests/data/models
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - run: uv sync --locked --no-default-groups --group dev
+      - uses: actions/cache@v4
+        id: engine
+        with:
+          path: work/engines/7.0.1
+          key: hec-ras-7.0.1-linux
+      - name: HEC-RAS 7.0.1's Linux engine, out of HEC's installer
+        if: steps.engine.outputs.cache-hit != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "$RAS_RELEASE" -R HydrologicEngineeringCenter/hec-downloads -p "$RAS_ASSET" -D work/installers
+          uv run --no-sync python scripts/extract_linux_engine.py "work/installers/$RAS_ASSET" "$HECRAS_ENGINE"
+          rm -rf work/installers
+      - name: The suite, with the tests that run HEC-RAS
+        run: uv run --no-sync pytest -q -rs
+      - name: CSDMS's BMI conformance tests (bmi-tester), every stage, on each staged example
+        run: for m in baldeagle-1d mixed-stage groundwater; do uv run --no-sync python tools/bmi_conformance.py "$m"; done
