@@ -157,11 +157,12 @@ Run the same way (`scripts/linked_test.py`, one window against daily windows):
 ## A production model
 
 FEMA's Brushy Creek BLE model (403,801 cells, the 1% storm, 6-hour windows) is in `real-models.md`: 99% of cell
-water surfaces within 0.024 ft and peak outflow within 0.55%, with up to 50 cells off by more than a foot.
+water surfaces within 0.024 ft and peak outflow within 0.55%, with up to 50 cells off by more than a foot. Those
+cells are the model's own: a one-in-a-million nudge to the rain, with no restart, moves the same kind of cell by
+feet (as in 1D, where a 1e-7 nudge gave the restart's differences).
 
 ## Open questions
 
 - Why a 2D inflow line's per-face split changes on restart, and whether more cores behave as well.
-- Which Brushy Creek cells differ by feet after a restart, and why.
 - Lateral inflows, gridded rain on 2D areas and the groundwater interflow boundary, which neither model has.
 - The VM's Windows `RASGeomPreprocess.exe` failure (a missing DLL, probably a runtime library).

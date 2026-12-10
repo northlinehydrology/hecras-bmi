@@ -83,6 +83,8 @@ The wrapper writes each boundary where the engine reads it, and keeps the other 
   deterministic, and a 1e-7 nudge to those flows gives the same differences as a restart (`docs/restart-tests.md`).
 - 2D: restarts carry the cell state almost exactly; a 2D inflow line's split across its faces is the one piece found
   not to carry exactly.
+- 2D, large models: some cells (pits, steep refined cells) can't be pinned down by the solver closer than feet; a
+  rounding-sized nudge to the rain moves them as a restart does (`docs/real-models.md`).
 - 1D linked to 2D and storage areas: restarts carry the links; each day's water through each lateral structure
   agrees with an unbroken run within 0.16% (`docs/restart-tests.md`).
 - A restart is written at the window's end when the `.b##` asks for one, the plan's own end included.
