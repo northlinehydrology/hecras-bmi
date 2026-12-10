@@ -41,8 +41,9 @@ closely (`docs/restart-tests.md`):
 - **2D with rain and infiltration:** water surfaces within 0.0007 ft; each day's rain and infiltration per cell to
   single precision.
 - **A production 2D model** (FEMA's Brushy Creek BLE, 403,801 cells, the 1% storm in 6-hour windows): 99% of cell
-  water surfaces within 0.024 ft and peak outflow within 0.55%, but up to 50 cells off by more than a foot during
-  the storm (`docs/real-models.md`).
+  water surfaces within 0.024 ft and peak outflow within 0.55%. Up to 50 cells are off by more than a foot during
+  the storm; they are pits and steep refined cells, and a one-in-a-million nudge to the rain, with no restart, moves
+  the same kind of cell by feet (`docs/real-models.md`).
 
 ## How it works
 
@@ -160,7 +161,8 @@ keep_results = false            # keep each window's results HDF in run_dir/resu
   the 1D example (Docker's start included), under a minute for the linked 1D/2D one, and minutes for the 18,000-cell
   2D one.
 - Restarts are close, not exact (above). On a large 2D model restarted inside a sharp storm, a few cells can differ
-  by feet; check the cells that matter to you against an unbroken run.
+  by feet: cells whose state the model itself can't pin down closer than that (pits, steep refined cells). Don't
+  read a single such cell's depth as a result; check the cells that matter to you against an unbroken run.
 - Not settable yet: rating curves and normal depth, rules, internal stage and flow boundaries, gridded
   evapotranspiration and wind, and rain on plans without gridded rain. Untested: 2D boundary-line stage
   hydrographs, SI-unit models, HEC-RAS 6.x engines, Windows, Linux x86-64 natively.
@@ -190,7 +192,7 @@ Neither is in this repository.
 - `tools/`: staging a model (`stage_model.py`; `graft_geometry.py` for a model whose terrain isn't at hand),
   taking one model's files out of a remote zip (`fetch_zip_members.py`), the conformance tests.
 - `scripts/`: the restart tests (`linked_test.py` runs any staged model unbroken and daily through the BMI and
-  compares every result series), `read_source.py` (which file the engine reads each boundary from) and the Linux
+  compares every result series; `nudge_rain.py` gives a model's own noise floor to compare with), `read_source.py` (which file the engine reads each boundary from) and the Linux
   engine's extraction (`docs/restart-tests.md`).
 - `docs/`: HEC-RAS notes, restart tests, a production model (`real-models.md`: FEMA's Brushy Creek BLE).
 

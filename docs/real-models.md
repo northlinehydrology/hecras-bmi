@@ -65,10 +65,20 @@ each window started from the previous one's restart file. Hourly output, every c
   window got up to 0.053 in more rain per cell than the unbroken run, outflow was 1.2% off and 2,821 cells were more
   than 0.1 ft off at hour 12. `plan.window_days` now snaps the re-timed times to whole seconds. A residual remains
   (0.013 in) because even the unbroken run assigns the 1-minute storm to its steps through float32 times.
-- **The far cells.** Up to 50 cells differ by more than a foot during and after the storm's peak. Where they are and
-  why is open; one at hour 12 held 6.2 ft in the windowed run and 1.4 ft unbroken, which looks like a depression
-  that filled in one run and not yet in the other. The differences don't grow from window to window: the count of
-  cells over 0.1 ft falls from 353 at hour 14 to 152 at hour 18.
+- **The far cells are the model's own.** 140 cells are more than a foot off at some hour; most for one to three
+  hours, as often lower as higher, scattered over the whole basin rather than in one place. They are the cells
+  HEC-RAS itself finds hardest: in the unbroken run, 21 of them are in the top 0.1% of cells by water surface
+  error at convergence (0.14 would be expected by chance), 62% are small refined cells along breaklines (35% of all
+  cells), 11% are pits more than a foot below their lowest face (0.8% of all cells), and their steepest drop to a
+  neighbour is 7.3 ft at the median against 4.7 ft for all cells.
+  A run with no restart shows the same thing. Hours 0–12 run unbroken with every rain value scaled by 1 + 10⁻⁶
+  (`scripts/nudge_rain.py`; 0.000005 in of rain in all) put 12 cells more than a foot off the unperturbed run by
+  hour 12, up to 8.5 ft, and 7 of those 12 are among the restart's 140. So any perturbation at rounding size moves
+  these cells by feet; the restart moves more of them (43 at hour 12 against 12) because its perturbation is
+  larger, mostly the rain timing residual above, about a thousand times the nudge. HEC-RAS converges each cell to
+  0.01 ft, and in a pit or on a steep refined cell, which way a step tips (fill or spill, wet or dry) can turn on
+  less than that. The count doesn't grow from window to window: cells over 0.1 ft fall from 353 at hour 14 to 152
+  at hour 18.
 - **Cost.** The three windows took 942, 1,149 and 1,166 s, 6,292 s in all against 4,606 s unbroken: 37% more,
   for the restart and the windows' starts under Rosetta. On a model this size, windows of a day or more keep that
   share down.
