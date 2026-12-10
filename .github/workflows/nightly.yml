@@ -1,0 +1,41 @@
+# Each night, what a push can't show: whether the world has changed under the package.
+#
+# locked: test.yml again, every job of it, on uv.lock's dependencies with no push, so a change in GitHub's runners
+#   shows up.
+# latest: the newest release of every dependency the package allows, on the oldest and newest supported Python, so
+#   an upstream release (h5py, numpy, bmipy) that breaks the package shows up before users hit it.
+#
+# Neither runs HEC-RAS: HEC's engine and example models are not in the repository, so the tests that need them skip
+# here as in test.yml (README, Tests).
+
+name: nightly
+
+on:
+  schedule:
+    - cron: "47 7 * * *"          # 07:47 UTC
+  workflow_dispatch:
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  locked:
+    uses: ./.github/workflows/test.yml
+
+  latest:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-15, windows-latest]
+        python: ["3.11", "3.14"]
+    runs-on: ${{ matrix.os }}
+    name: Newest dependencies, Python ${{ matrix.python }} on ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - name: The newest release of every dependency, not uv.lock's
+        run: |
+          uv sync --upgrade --no-default-groups --group dev --python "${{ matrix.python }}"
+          uv pip list
+      - run: uv run --no-sync pytest -q -rs
