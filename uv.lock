@@ -57,18 +57,23 @@ wheels = [
 
 [[package]]
 name = "bmi-tester"
-version = "0.5.10"
-source = { registry = "https://pypi.org/simple" }
+version = "0.5.11.dev0"
+source = { git = "https://github.com/csdms/bmi-tester?rev=e2d626acb1d79b1e9696d5d2ddc77b78fe05ae73#e2d626acb1d79b1e9696d5d2ddc77b78fe05ae73" }
 dependencies = [
     { name = "importlib-resources", marker = "python_full_version < '3.12'" },
     { name = "model-metadata" },
     { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
     { name = "numpy", version = "2.5.5", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
+    { name = "packaging" },
     { name = "pytest" },
     { name = "pytest-dependency" },
     { name = "standard-names" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/c5/e7/b7541b6dd3f419608124e591a93af57ed46f3fc3586f4f7953bde205f9ce/bmi_tester-0.5.10.tar.gz", hash = "sha256:4ae4bc6e557f6f7006839e32163467db4fbf35945fdcce0c7b79b8375aea7805", size = 15807, upload-time = "2025-06-05T20:08:54.062Z" }
+
+[package.optional-dependencies]
+units = [
+    { name = "gimli-units" },
+]
 
 [[package]]
 name = "bmipy"
@@ -102,6 +107,43 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/d8/53/6f443c9a4a8358a93a6792e2acffb9d9d5cb0a5cfd8802644b7b1c9a02e4/colorama-0.4.6.tar.gz", hash = "sha256:08695f5cb7ed6e0531a20572697297273c47b8cae5a63ffc6d6ed5c201be6e44", size = 27697, upload-time = "2022-10-25T02:36:22.414Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/d1/d6/3965ed04c63042e047cb6a3e6ed1a63a35087b6a609aa3a15ed8ac56c221/colorama-0.4.6-py2.py3-none-any.whl", hash = "sha256:4f1d9991f5acc0ca119f9d443620b77f9d6b33703e51011c16baf57afb285fc6", size = 25335, upload-time = "2022-10-25T02:36:20.889Z" },
+]
+
+[[package]]
+name = "gimli-units"
+version = "0.4.1"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "importlib-resources", marker = "python_full_version < '3.12'" },
+    { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
+    { name = "numpy", version = "2.5.5", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/89/f4/4d80416402b7a9b751e649ae5a741b5cfc34ff3576f29851e964a78f052f/gimli_units-0.4.1-cp311-cp311-macosx_10_9_x86_64.whl", hash = "sha256:02d45f83e28b550028ced5374257aae5edfe724a9eb9df4094c478ea48902781", size = 218570, upload-time = "2026-10-07T23:22:18.167Z" },
+    { url = "https://files.pythonhosted.org/packages/ed/e9/c26a0a8958e3ecb810e715324db208c03ba9e5ef16d7e979597a9d0734c0/gimli_units-0.4.1-cp311-cp311-macosx_11_0_arm64.whl", hash = "sha256:b77735048e3a5ba1ebbafa89951a93be5a3e9849c5bbcd13fb094d21a84f8ed5", size = 209828, upload-time = "2026-10-07T23:22:19.9Z" },
+    { url = "https://files.pythonhosted.org/packages/02/9e/9c6453b833818f23466e695e0c17db7303898875320deb1f8990bd6373a3/gimli_units-0.4.1-cp311-cp311-manylinux_2_26_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:ec10c034a44be0b789a18377454dfab63533375f9dbf38a0bdef76a72d75b790", size = 582703, upload-time = "2026-10-07T23:22:21.226Z" },
+    { url = "https://files.pythonhosted.org/packages/57/b3/6a3d62b566545e4b515da4c86cab9e9c8453d91a7a6838c1c485c0c2af74/gimli_units-0.4.1-cp311-cp311-manylinux_2_26_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:4b58ccde4ea925a4f7ee726db73eb1f697412e18f3b6999d9c99bcbddb26028c", size = 594717, upload-time = "2026-10-07T23:22:22.531Z" },
+    { url = "https://files.pythonhosted.org/packages/01/d9/f769e5dc94e8d530d16ac727c4bc8105a093b6dd83f2a0f0cdb85aa91d7b/gimli_units-0.4.1-cp311-cp311-win_amd64.whl", hash = "sha256:65919468b589fbc8b444da04e1856feb4e4c542ea1a46597e28937be20769662", size = 209922, upload-time = "2026-10-07T23:22:23.744Z" },
+    { url = "https://files.pythonhosted.org/packages/cc/06/cd3bc7d0b3b3c38fcbf576584412fbb10f701129f05d3cd0a314295067c8/gimli_units-0.4.1-cp312-cp312-macosx_10_13_x86_64.whl", hash = "sha256:6600b95509fc071d967af5ca44422e07c3236b13540583ecb9ddf6048e6406ff", size = 217195, upload-time = "2026-10-07T23:22:25.263Z" },
+    { url = "https://files.pythonhosted.org/packages/2d/9c/0fcdb27e1c2a1ca5b9f4be8c4e7c895068029c3b7d77ae3ff56780eabc36/gimli_units-0.4.1-cp312-cp312-macosx_11_0_arm64.whl", hash = "sha256:8f5b2ada966e845ad3bdbd8ef4495fae9ecedbf4cda28a64c21c9227612c7ef8", size = 208735, upload-time = "2026-10-07T23:22:26.502Z" },
+    { url = "https://files.pythonhosted.org/packages/c0/6d/9a69aa3e72cd97b3b8579a4980d91f3ca7da8cdf9719f35b26123e8954ce/gimli_units-0.4.1-cp312-cp312-manylinux_2_26_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:5ca13b64160b07b82fdd6b828fdf77caefa60390dfedb037356f535e8a4af315", size = 565517, upload-time = "2026-10-07T23:22:27.935Z" },
+    { url = "https://files.pythonhosted.org/packages/be/f1/68ebc9fa1fa5c2fb011ee4b9a4f60b785bc2e4ea30b9d2c5480f6579b52c/gimli_units-0.4.1-cp312-cp312-manylinux_2_26_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:cd5ac51c149ba35aa7603ba78c5dc82bc13ec9bcdd259a0b214e8c0ba4b1eedb", size = 579701, upload-time = "2026-10-07T23:22:29.426Z" },
+    { url = "https://files.pythonhosted.org/packages/3f/8c/986ef8f0aaaa772493852c8950ed853c6379305b02d830ccaaec46d14f8e/gimli_units-0.4.1-cp312-cp312-win_amd64.whl", hash = "sha256:29ccb97028dd964574028daa111126940f24bc8a9830e22260117dd04ef5cd0b", size = 207087, upload-time = "2026-10-07T23:22:30.747Z" },
+    { url = "https://files.pythonhosted.org/packages/02/bb/b1a48fc76e5712b474b3a72091b7870c69b65803d2c3f85f8f6e7414f98b/gimli_units-0.4.1-cp313-cp313-macosx_10_13_x86_64.whl", hash = "sha256:bf1edcee76d5d1a57f454685250df27ae80a6a9609ea860cb89ae205fec25d1c", size = 217495, upload-time = "2026-10-07T23:22:31.908Z" },
+    { url = "https://files.pythonhosted.org/packages/77/95/ba9737fc4f7e761f6b8bf10e7b8239197cbee8e5d914b95ba1cb6c69d069/gimli_units-0.4.1-cp313-cp313-macosx_11_0_arm64.whl", hash = "sha256:21f4a25e1c6309d77e8efa9526e9faf06399267cd00cae4da2a99e02c9c61e76", size = 208537, upload-time = "2026-10-07T23:22:33.114Z" },
+    { url = "https://files.pythonhosted.org/packages/38/3a/c3a6948e9e5774e73885f3b211fb3f9ab29d81bf1df4fbed55228050557d/gimli_units-0.4.1-cp313-cp313-manylinux_2_26_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:0f746de409b92ba13510e1ce2724af2db941cabe3167c869f34a35c6ac317f7f", size = 564276, upload-time = "2026-10-07T23:22:34.392Z" },
+    { url = "https://files.pythonhosted.org/packages/a0/df/c2490bdd76e790a8db48993b4324b4200368d59c7b9b75e4251f2859de5b/gimli_units-0.4.1-cp313-cp313-manylinux_2_26_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:fab2d2417ed31602e2c575654eb4556c1abae0d2a7d03c67b70817c8853c56f9", size = 578734, upload-time = "2026-10-07T23:22:35.699Z" },
+    { url = "https://files.pythonhosted.org/packages/12/7e/69fd6f010f796b04a122e825f072f05343a38f3f4c34ef49cfc1e0f596bf/gimli_units-0.4.1-cp313-cp313-win_amd64.whl", hash = "sha256:a677b29e14b30c32c4bbf0e631812f7c78618e10907f02b443cc5437306b40a0", size = 206917, upload-time = "2026-10-07T23:22:36.911Z" },
+    { url = "https://files.pythonhosted.org/packages/5f/e0/9b0c026840b79b1af38902cd5c198d03288bafb8e10dcbd856cbd843893c/gimli_units-0.4.1-cp314-cp314-macosx_10_15_x86_64.whl", hash = "sha256:e14c2d53a55103e3401be242e9e8c81d25c21f293ea09310d67d91121d26311d", size = 217433, upload-time = "2026-10-07T23:22:38.065Z" },
+    { url = "https://files.pythonhosted.org/packages/80/bb/d747611f49e6044f8b8b010567f2e54766f94feb22edad65a5dbbbba2796/gimli_units-0.4.1-cp314-cp314-macosx_11_0_arm64.whl", hash = "sha256:4f99a8f7684bc612730688e739c989f77abb2a347b15c217d88dc428c061b44a", size = 208693, upload-time = "2026-10-07T23:22:39.361Z" },
+    { url = "https://files.pythonhosted.org/packages/86/de/d3dfaa2af700cf165488b5e90200b15a0a2d5966d1655ca3e153627ffd07/gimli_units-0.4.1-cp314-cp314-manylinux_2_26_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:1ab0de9e1b851a0fab7d3ea74ec9e348e3a6a7aa50b5bc3df9814e8ead349aec", size = 563370, upload-time = "2026-10-07T23:22:40.577Z" },
+    { url = "https://files.pythonhosted.org/packages/70/2f/27a4ee61838a4f133b7875330dccc153dc34cc4f14100c0937dff28a132e/gimli_units-0.4.1-cp314-cp314-manylinux_2_26_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:bce7d243405e1ce08d4c5a0d147216311bb024c5291d6f18d39f8e90a0136005", size = 575536, upload-time = "2026-10-07T23:22:41.979Z" },
+    { url = "https://files.pythonhosted.org/packages/0a/66/483f54bc21da1e0482e5b951be63e3231e087404a83442fb763995aa7d45/gimli_units-0.4.1-cp314-cp314-win_amd64.whl", hash = "sha256:b92f4ffcea057ec85c5f76f71aa9f55e60da5f2c0b9b15ecce4b00341d7969c4", size = 212860, upload-time = "2026-10-07T23:22:43.476Z" },
+    { url = "https://files.pythonhosted.org/packages/4d/b1/74db302137a739908f714bf30aba63dfd3a2eaf43043f8253e65b4d0018d/gimli_units-0.4.1-cp315-cp315-macosx_10_15_x86_64.whl", hash = "sha256:b1f1e8e2d5915ada7704b458a492a4fcaadd0fc72977da4b4e180571b449983e", size = 217145, upload-time = "2026-10-07T23:22:44.741Z" },
+    { url = "https://files.pythonhosted.org/packages/58/87/c58187e9ae7533146ff87e97930f98904d956bae949e0123b40b148b3e4f/gimli_units-0.4.1-cp315-cp315-macosx_11_0_arm64.whl", hash = "sha256:abe75800f34ceca850585b0aa375ea5bcc5838d71ab35b759fa989d31bb3d933", size = 208185, upload-time = "2026-10-07T23:22:45.879Z" },
+    { url = "https://files.pythonhosted.org/packages/fb/02/f162c1bf4a03ab107cfed3376479af540d7759e6e004f6ab8fbbd2069964/gimli_units-0.4.1-cp315-cp315-manylinux_2_26_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:ba2c6852f38606d68c4eebed1dc9e0cdccbd8dbcb51566afcfc0db76434bfb2e", size = 562361, upload-time = "2026-10-07T23:22:47.399Z" },
+    { url = "https://files.pythonhosted.org/packages/75/f2/d8d6689d1308e663e1918400f8fee921881c5e8f6c4711b6a550df036f90/gimli_units-0.4.1-cp315-cp315-manylinux_2_26_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:2e8c64fcd04d6c8dcab623f273366d6dd658667199331f5b5a5469caf25a7276", size = 576435, upload-time = "2026-10-07T23:22:48.863Z" },
+    { url = "https://files.pythonhosted.org/packages/99/2a/44ad0d48457721dde0d8f3c7dd33eab4527097b31028261859701980f1a5/gimli_units-0.4.1-cp315-cp315-win_amd64.whl", hash = "sha256:2a25dba32b4c480b97b2f4f81e1cb8ae000e49150428a57d373e712618857ac5", size = 212746, upload-time = "2026-10-07T23:22:50.108Z" },
 ]
 
 [[package]]
@@ -169,7 +211,7 @@ dependencies = [
 
 [package.dev-dependencies]
 dev = [
-    { name = "bmi-tester" },
+    { name = "bmi-tester", extra = ["units"] },
     { name = "pytest" },
 ]
 scripts = [
@@ -186,7 +228,7 @@ requires-dist = [
 
 [package.metadata.requires-dev]
 dev = [
-    { name = "bmi-tester", specifier = ">=0.5.10" },
+    { name = "bmi-tester", extras = ["units"], git = "https://github.com/csdms/bmi-tester?rev=e2d626acb1d79b1e9696d5d2ddc77b78fe05ae73" },
     { name = "pytest", specifier = ">=7" },
 ]
 scripts = [
