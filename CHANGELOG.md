@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- **Rain in a restarted window is now exactly the unbroken run's.** HEC-RAS's step clock runs from each run's own
+  start, and at a step ending on a series point it takes the next interval when the step's single-precision hours
+  exceed the point's single-precision days times 24 (`plan.takes_next`). A window's period series (rain) now moves
+  each point where the window would choose differently one second the unbroken run's way (`plan.as_unbroken`). FEMA's
+  Brushy Creek model, restarted twice in its storm, is now bit-identical to the unbroken run; before, up to 50 of
+  its 403,801 cells were more than a foot off. Needs a computation step of at least 2 s.
+- `scripts/rain_probe.py` measures the rule on HEC's small 2D rain example.
+- docs/real-models.md corrected: the cells that were feet off came from the rain timing, not from the model.
+
 ## 0.1.0 (2026-12-09)
 
 First version, in development.

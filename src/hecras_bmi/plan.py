@@ -179,8 +179,9 @@ def window_days(t: float, d0: float) -> float:
     is re-timed. The stored times are single precision, and their rounding depends on where they sit: 0.2506944
     days (06:01) carries an error of up to a few milliseconds that, moved to 0.00069444 days, it would otherwise keep.
     HEC-RAS's computation steps fall on the series' times (two 30 s steps a minute), and which interval a step takes
-    rain from turns on that rounding: on FEMA's Brushy Creek storm, re-timing without the snap put 0.053 in more
-    rain into a 6-hour window than the unbroken run gave it; with it, 0.004 in (docs/real-models.md)."""
+    rain from turns on that rounding: on FEMA's Brushy Creek storm, re-timing without the snap put up to 0.05 in
+    more rain into a 6-hour window than the unbroken run gave it; with it, 0.013 in; with the step clock matched too
+    (``as_unbroken``), none (docs/real-models.md)."""
     return round((t - d0) * 86400.0) / 86400.0
 
 
