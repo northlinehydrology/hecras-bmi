@@ -6,7 +6,8 @@ authors:
   - family-names: Sommerlot
     given-names: Andrew
     affiliation: Northline Hydrology
-version: 0.1.0.dev0
+version: 0.1.0
+date-released: "2026-12-09"
 license: BSD-3-Clause
 repository-code: "https://github.com/northlinehydrology/hecras-bmi"
 keywords:
