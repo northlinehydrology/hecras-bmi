@@ -2,10 +2,34 @@
 
 ## Unreleased
 
+- **Water quality (water temperature), optional.** With a `[water_quality]` table in the TOML, each window runs
+  HEC-RAS's water quality engine (`RasWaterQuality.exe`, Windows only: natively or in a Parallels VM through
+  `prlctl`) on the window's hydraulics, from the previous window's water quality restart (`wq.py`). The input is
+  Ras.exe's own `.bc##` for the plan, written once by one Windows HEC-RAS run and cut to each window; `Bc.fix()`
+  repairs two faults in Ras.exe 7.0.1's `.bc##` that stop the engine on HEC's own example.
+- New variables: `channel_water__temperature` (each water quality cell); inputs `boundary_water__temperature`
+  (upstream ends and lateral inflows) and, per met dataset, air temperature, vapour pressure, shortwave, cloud cover,
+  wind speed and pressure.
+- Windows run fixed water quality steps, one step past their end, with the restart half a step before it, so the
+  restart is the state at the window's end; the wrapper stops if the engine's steps weren't fixed.
+- `tools/nutrient_unsteady.py` makes an unsteady plan for HEC's Nutrient Example, the test model;
+  docs/water-quality.md has what was found about the engine and the restart tests.
 - CSDMS's BMI conformance tests (bmi-tester, every stage, with its unit checks) in CI, on every push and each night,
   on three small examples of HEC's now in the repository (`tests/data/models`), with HEC-RAS 7.0.1's Linux engine
   taken out of HEC's installer; the suite runs there with the engine too. bmi-tester is pinned to CSDMS's main
   (e2d626a), whose checks know BMI 2.0's `points` grids, so none is left out.
+
+## 0.1.1 (2026-12-10)
+
+- **Rain in a restarted window is now exactly the unbroken run's.** HEC-RAS's step clock runs from each run's own
+  start, and at a step ending on a series point it takes the next interval when the step's single-precision hours
+  exceed the point's single-precision days times 24 (`plan.takes_next`). A window's period series (rain) now moves
+  each point where the window would choose differently one second the unbroken run's way (`plan.as_unbroken`). FEMA's
+  Brushy Creek model, restarted twice in its storm, is now bit-identical to the unbroken run; before, up to 50 of
+  its 403,801 cells were more than a foot off. Needs a computation step of at least 2 s.
+- `scripts/rain_probe.py` measures the rule on HEC's small 2D rain example; `scripts/nudge_rain.py` runs a plan with its rain
+  nudged by a rounding step.
+- docs/real-models.md corrected: the cells that were feet off came from the rain timing, not from the model.
 
 ## 0.1.0 (2026-12-09)
 

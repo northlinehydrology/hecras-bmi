@@ -156,13 +156,14 @@ Run the same way (`scripts/linked_test.py`, one window against daily windows):
 
 ## A production model
 
-FEMA's Brushy Creek BLE model (403,801 cells, the 1% storm, 6-hour windows) is in `real-models.md`: 99% of cell
-water surfaces within 0.024 ft and peak outflow within 0.55%, with up to 50 cells off by more than a foot. Those
-cells are the model's own: a one-in-a-million nudge to the rain, with no restart, moves the same kind of cell by
-feet (as in 1D, where a 1e-7 nudge gave the restart's differences).
+FEMA's Brushy Creek BLE model (403,801 cells, the 1% storm, three 6-hour windows) is in `real-models.md`: with the
+rain series timed as the unbroken run sees it, every result is bit-identical to the unbroken run.
 
 ## Open questions
 
 - Why a 2D inflow line's per-face split changes on restart, and whether more cores behave as well.
 - Lateral inflows, gridded rain on 2D areas and the groundwater interflow boundary, which neither model has.
+- Whether the step-clock rule holds for `.b##` series (1D boundaries), and on other HEC-RAS versions.
+- The rain probe's 2D area goes unstable on a restart at 1 hour, just as its inflow enters the mesh (at 6 hours it
+  restarts exactly); whether the full Bald Eagle model does the same.
 - The VM's Windows `RASGeomPreprocess.exe` failure (a missing DLL, probably a runtime library).

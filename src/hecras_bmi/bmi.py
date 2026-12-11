@@ -14,6 +14,7 @@ from __future__ import annotations
 import os
 import re
 import shutil
+import time
 import tomllib
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -25,8 +26,10 @@ from bmipy import Bmi
 
 from . import geometry as G
 from .engine import Engine
-from .plan import Boundary, Window, boundaries, fmt8, gridded_rain, patch_b, patch_hdf, rst_name
+from .plan import (Boundary, Window, boundaries, fmt8, gridded_rain, interval_seconds as _interval_seconds,
+                   patch_b, patch_hdf, rst_name)
 from .units import Units
+from . import wq as WQ
 
 TS = "Results/Unsteady/Output/Output Blocks/Base Output/Unsteady Time Series"
 INPUT_FLOW = "boundary_water__volume_flow_rate"
@@ -39,21 +42,13 @@ GW_FLOW = "groundwater_interflow_water__volume_flow_rate"
 GW_VOL = "groundwater_interflow_water__volume"
 RAIN_DEPTH = "cell_water__precipitation_depth"
 INFIL_DEPTH = "cell_water__infiltration_depth"
+WQ_TEMP = "channel_water__temperature"
+WQ_BND_TEMP = "boundary_water__temperature"
 
 # boundary kind -> its input variable and units; held values are kept in the model's units as HEC-RAS reads them
 _KINDS = {"flow": (INPUT_FLOW, "m3 s-1"), "stage": (INPUT_STAGE, "m"), "gate": (INPUT_GATE, "m"),
           "groundwater": (INPUT_GW, "m")}
 _DEPTH = {"in": 0.0254, "mm": 0.001, "cm": 0.01, "ft": 0.3048, "m": 1.0}
-
-_INTERVAL = {"SEC": 1, "MIN": 60, "HOUR": 3600, "DAY": 86400, "WEEK": 604800}
-
-
-def _interval_seconds(s: str) -> int:
-    m = re.fullmatch(r"\s*(\d+)\s*([A-Z]+?)S?\s*", s.upper())
-    if not m or m.group(2) not in _INTERVAL:
-        raise ValueError(f"can't read HEC-RAS interval {s!r}")
-    return int(m.group(1)) * _INTERVAL[m.group(2)]
-
 
 def _columns(ds) -> dict[str, int]:
     """Column index of each variable in a results table, from its Variable_Unit attribute."""
@@ -103,6 +98,15 @@ class HecRasBmi(Bmi):
         time_step = 86400               # seconds per update(); default one day
         threads = 1                     # solver threads
         keep_results = false            # keep each window's results HDF in run_dir/results
+
+        [water_quality]                 # optional: HEC-RAS water quality (Windows engine), after each window
+        bc = "BaldEagle.bc01"           # Ras.exe's .bc## for the plan; default <project>.bc<plan> beside the plan
+        step = 600                      # fixed computation step, seconds; default the .bc's maximum step
+        kinetics = "win/BaldEagle.p01.hdf"   # that Windows run's plan HDF, if the preprocessed plan lacks the
+                                        # water quality kinetics (Event Conditions/Water Quality)
+        runner = "auto"                 # native (Windows) or parallels (a Parallels Windows VM, from macOS)
+        exe = "C:/Program Files (x86)/HEC/HEC-RAS/7.0.1/x64/RasWaterQuality.exe"   # default: this
+        vm = "Windows 11"               # Parallels VM name
 
     Time is in seconds since the plan's simulation start. Each update runs whole hours. Values are in SI:
     m, m s-1, m3, m3 s-1, at the end of the last update. Before the first update, states are NaN: HEC-RAS
@@ -195,11 +199,27 @@ class HecRasBmi(Bmi):
                 "Infiltration" in h[f"Geometry/2D Flow Areas/{a}"] for a in self._mesh.areas)
         if self._rain_depth is not None:
             self._rain_held = np.full(self._mesh.n_cells, np.nan)   # depth units per hour
+        self._wq: WQ.WqWindows | None = None
+        if "water_quality" in cfg:
+            self._wq = self._wq_setup(cfg["water_quality"], base, src)
         self._t = 0.0
         self._restart: str | None = None
         self.windows: list[dict] = []
         self._define()
         self._open = True
+
+    def _wq_setup(self, c: dict, base: Path, src: Path) -> WQ.WqWindows:
+        bc = (base / c["bc"]).resolve() if "bc" in c else src / f"{self.project}.bc{self.plan}"
+        if not bc.exists():
+            raise FileNotFoundError(f"{bc}: water quality needs Ras.exe's .bc## for the plan (run the plan once "
+                                    "with water quality in Windows HEC-RAS)")
+        eng = WQ.WqEngine(c.get("exe", WQ.WqEngine.DEFAULT_EXE), c.get("runner", "auto"), c.get("vm", "Windows 11"),
+                          c.get("share_host"), c.get("share_guest", r"\\psf\Home"))
+        kin = (base / c["kinetics"]).resolve() if "kinetics" in c else None
+        w = WQ.WqWindows(bc, self.project, self.plan, self.geom, self.run_dir / "wq", eng, c.get("step"), kin)
+        if self._step % w.step:
+            raise ValueError(f"time_step {self._step} s is not a whole number of water quality steps ({w.step} s)")
+        return w
 
     def _define(self) -> None:
         u = self.units
@@ -257,6 +277,8 @@ class HecRasBmi(Bmi):
                 v[GW_FLOW] = _Var(k, "m3 s-1", nan(n))
                 v[GW_VOL] = _Var(k, "m3", np.zeros(n))
                 v[GW_VOL + LAST_UPDATE] = _Var(k, "m3", np.zeros(n))
+        if self._wq is not None:
+            self._define_wq()
         if self._rain_out:
             k = self.get_var_grid("cell_water_surface__elevation")
             n = self._mesh.n_cells
@@ -267,6 +289,92 @@ class HecRasBmi(Bmi):
             if self._infiltration:
                 v[INFIL_DEPTH] = _Var(k, "m", np.zeros(n), "face")
                 v[INFIL_DEPTH + LAST_UPDATE] = _Var(k, "m", np.zeros(n), "face")
+
+    def _xs_point(self, river: str, reach: str, rs: str) -> tuple[float, float]:
+        if self._xs is not None:
+            for k, (r, c, st) in enumerate(zip(self._xs.river, self._xs.reach, self._xs.station)):
+                if r == river and c == reach and st.strip() == rs:
+                    return float(self._xs.x[k]), float(self._xs.y[k])
+        return np.nan, np.nan
+
+    def _define_wq(self) -> None:
+        w, g, v = self._wq, self._grids, self._vars
+        L = w.layout
+        fx = [self._xs_point(*f) for f in L.face_loc]
+        ids = [f"{L.face_loc[a - 1][0]}/{L.face_loc[a - 1][1]}/{L.face_loc[a - 1][2]} - {L.face_loc[b - 1][2]}"
+               for a, b in L.cell_faces]
+        cx = np.array([(fx[a - 1][0] + fx[b - 1][0]) / 2 for a, b in L.cell_faces])
+        cy = np.array([(fx[a - 1][1] + fx[b - 1][1]) / 2 for a, b in L.cell_faces])
+        k = len(g)
+        g.append(_Grid("points", ids, cx, cy))
+        if WQ.TEMPERATURE in w.names:
+            v[WQ_TEMP] = _Var(k, "deg_C", w.state_start[:, w.names.index(WQ.TEMPERATURE)].copy())
+        # temperature boundaries: upstream ends and lateral inflows (a lateral at a temperature is a heat source)
+        self._wq_bnd = [i for i, (c, _) in enumerate(L.boundaries) if c == WQ.TEMPERATURE]
+        if self._wq_bnd:
+            ids, bx, by = [], [], []
+            for i in self._wq_bnd:
+                loc = L.boundaries[i][1]
+                river, reach, rs = next(((r, c, loc[len(r) + len(c) + 2:]) for r, c, _ in L.face_loc
+                                         if loc.startswith(f"{r} {c} ")), ("", "", loc))
+                ends = [p.strip() for p in rs.split(" - ")]
+                pts = [self._xs_point(river, reach, e) for e in ends]
+                ids.append(f"{river}/{reach}/{rs}" if river else loc)
+                bx.append(np.mean([p[0] for p in pts]))
+                by.append(np.mean([p[1] for p in pts]))
+            k = len(g)
+            g.append(_Grid("points", ids, np.array(bx), np.array(by)))
+            v[WQ_BND_TEMP] = _Var(k, "deg_C", np.array(
+                [w.value_at_start(f"{WQ.TEMPERATURE} at: {L.boundaries[i][1]}") for i in self._wq_bnd]))
+        # met datasets, at the middle of the cells each one covers
+        reg = w.template.lines.index("Cell Met Region Indicies")
+        idx = []
+        for l in w.template.lines[reg + 1:]:
+            if l.startswith("Extra Commands"):
+                break
+            idx += [int(x) for x in l.split()]
+        idx = np.array(idx[:L.n_cells])
+        mx = np.array([np.nanmean(cx[idx == m + 1]) if np.any(idx == m + 1) else np.nan
+                       for m in range(len(L.met_names))])
+        my = np.array([np.nanmean(cy[idx == m + 1]) if np.any(idx == m + 1) else np.nan
+                       for m in range(len(L.met_names))])
+        k = len(g)
+        g.append(_Grid("points", list(L.met_names), mx, my))
+        series = WQ.met_series(w.template)
+        for m, (name, units, f) in WQ.MET_INPUTS.items():
+            v[name] = _Var(k, units, np.array(
+                [float(sr[m].pairs(w.template.lines)[0][1]) * f for sr in series]))
+
+    @property
+    def _met_names(self) -> dict[str, tuple[str, float]]:
+        return {n: (m, f) for m, (n, _, f) in WQ.MET_INPUTS.items()}
+
+    def _set_wq(self, name: str, inds: np.ndarray, src: np.ndarray) -> None:
+        if np.any(np.isinf(src)):
+            raise ValueError(f"{name}: values must be finite (NaN for the plan's own series)")
+        w, var = self._wq, self._vars[name]
+        if name == WQ_BND_TEMP:
+            m, f = None, 1.0
+        else:
+            m, f = self._met_names[name]
+        for i, x in zip(inds, src):
+            label = (f"{WQ.TEMPERATURE} at: {w.layout.boundaries[self._wq_bnd[i]][1]}" if m is None else None)
+            if np.isnan(x):
+                held = np.nan
+                own = (w.value_at_start(label) if m is None
+                       else float(WQ.met_series(w.template)[i][m].pairs(w.template.lines)[0][1]))
+                var.value[i] = own * f
+            else:
+                held = float(WQ.value12(x / f))           # what the .bc holds
+                var.value[i] = held * f
+            if m is None:
+                w.held_bnd[self._wq_bnd[i]] = held
+            else:
+                w.held_met[(int(i), m)] = held
+
+    def _read_wq(self, state: np.ndarray) -> None:
+        if WQ_TEMP in self._vars:
+            self._vars[WQ_TEMP].value[:] = state[:, self._wq.names.index(WQ.TEMPERATURE)]
 
     def _factor(self, kind: str) -> float:
         return self.units.flow if kind == "flow" else self.units.length
@@ -328,8 +436,18 @@ class HecRasBmi(Bmi):
         patch_hdf(self._tmp, w, source=self._source)
         seconds = self.engine.run(self.run_dir, self.project, self.plan, self.geom)
         self._read(t0, t1, end)
+        window_wq = None
+        if self._wq is not None:
+            if (t1 - t0) % self._wq.step:
+                raise ValueError(f"update_until: window {t1 - t0} s isn't a whole number of water quality steps "
+                                 f"({self._wq.step} s)")
+            t = time.time()
+            self._read_wq(self._wq.run(start, end, self._tmp, self.run_dir / f"{self.project}.c{self.geom}"))
+            window_wq = round(time.time() - t, 3)
         self._restart = rst_name(self.project, self.plan, end)
         window = {"start": start, "end": end, "seconds": round(seconds, 3)}
+        if window_wq is not None:
+            window["wq_seconds"] = window_wq
         if self._keep_results:
             kept = self.run_dir / "results" / f"{self.project}.p{self.plan}.{start:%Y%m%dT%H%M}.hdf"
             kept.parent.mkdir(exist_ok=True)
@@ -489,7 +607,8 @@ class HecRasBmi(Bmi):
         return tuple(self._vars)
 
     def get_input_var_names(self) -> tuple[str, ...]:
-        return tuple(n for n in (INPUT_FLOW, INPUT_STAGE, INPUT_GATE, INPUT_GW, INPUT_RAIN) if n in self._vars)
+        wq = (WQ_BND_TEMP, *(n for n, _, _ in WQ.MET_INPUTS.values()))
+        return tuple(n for n in (INPUT_FLOW, INPUT_STAGE, INPUT_GATE, INPUT_GW, INPUT_RAIN, *wq) if n in self._vars)
 
     def get_input_item_count(self) -> int:
         return len(self.get_input_var_names())
@@ -555,8 +674,18 @@ class HecRasBmi(Bmi):
         - ``atmosphere_water__precipitation_leq-volume_flux`` (m s-1, at least 0): rain on each 2D cell, for plans
           with gridded precipitation; NaN gives a cell back the plan's own rain.
 
+        With ``[water_quality]``:
+
+        - ``boundary_water__temperature`` (deg C): the water temperature at an upstream end or of a lateral inflow
+          (a lateral inflow at a set temperature is a point source of heat).
+        - met, per met dataset: ``atmosphere_bottom_air__temperature`` (deg C),
+          ``atmosphere_bottom_air_water~vapor__partial_pressure`` (Pa), ``land_surface_radiation~incoming~
+          shortwave__energy_flux`` (W m-2), ``atmosphere__cloud_cover_fraction`` (0-1),
+          ``atmosphere_bottom_air_flow__speed`` (m s-1), ``atmosphere_bottom_air__pressure`` (Pa).
+
         Each replaces the plan's own series over the window. HEC-RAS takes values as written in its files (eight
-        characters in the .b file, single precision in the plan HDF); reading a variable back gives that value.
+        characters in the .b file, single precision in the plan HDF, the .bc##'s twelve-character fields); reading
+        a variable back gives that value. A water quality input set to NaN goes back to the plan's own series.
         """
         self._check_open()
         if name not in self.get_input_var_names():
@@ -570,6 +699,9 @@ class HecRasBmi(Bmi):
             model = np.where(np.isnan(src), np.nan, (src * 3600 / self._rain_depth).astype(np.float32))
             self._rain_held[inds] = model
             self._vars[name].value[inds] = model * self._rain_depth / 3600
+            return
+        if self._wq is not None and (name == WQ_BND_TEMP or name in self._met_names):
+            self._set_wq(name, inds, src)
             return
         if not np.all(np.isfinite(src)):
             raise ValueError(f"{name}: values must be finite")

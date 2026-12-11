@@ -27,6 +27,11 @@ W = 8  # field width in the .b file
 
 # ---------------------------------------------------------------- dates
 
+def _attr(a, k: str) -> str:
+    v = a[k]
+    return (v.decode() if isinstance(v, bytes) else str(v)).strip()
+
+
 def ras_date(t: datetime) -> str:
     """'17Feb1999 2400' style: HEC writes midnight as 2400 of the day before."""
     if t.hour == 0 and t.minute == 0:
@@ -141,6 +146,32 @@ def window_pairs(pairs: list[tuple[float, float]], t0: float, t1: float) -> list
     return sorted(out)
 
 
+_INTERVAL = {"SEC": 1, "MIN": 60, "HOUR": 3600, "DAY": 86400, "WEEK": 604800}
+
+
+def interval_seconds(s: str) -> int:
+    """A HEC-RAS interval such as ``30SEC`` or ``1HOUR``, in seconds."""
+    m = re.fullmatch(r"\s*(\d+)\s*([A-Z]+?)S?\s*", s.upper())
+    if not m or m.group(2) not in _INTERVAL:
+        raise ValueError(f"can't read HEC-RAS interval {s!r}")
+    return int(m.group(1)) * _INTERVAL[m.group(2)]
+
+
+def takes_next(seconds: int) -> bool:
+    """Whether HEC-RAS 7.0.1 gives a computation step that ends exactly on a series point the next interval's value.
+
+    ``seconds`` is the point's time from the run's own start. At such a step HEC-RAS compares two single-precision
+    numbers in hours: the step's time, rounded once from the exact hours, and the point's time, read to the nearest
+    second, held as single-precision days and multiplied by 24 in single precision. If the step's is the larger, the
+    step takes the next interval. Found by experiment (docs/real-models.md): the rule gives every step's choice in
+    probe runs at 30 s and 1 minute points over 18 hours, in a run and in a window restarted at 6 hours, and
+    Brushy Creek's rain hour by hour to output precision.
+    """
+    clock = np.float32(seconds / 3600)
+    point = np.float32(np.float32(seconds / 86400) * np.float32(24))
+    return bool(clock > point)
+
+
 def window_days(t: float, d0: float) -> float:
     """A plan-HDF series time (days from the plan's start) as days from the window's start, to the nearest second.
 
@@ -148,9 +179,30 @@ def window_days(t: float, d0: float) -> float:
     is re-timed. The stored times are single precision, and their rounding depends on where they sit: 0.2506944
     days (06:01) carries an error of up to a few milliseconds that, moved to 0.00069444 days, it would otherwise keep.
     HEC-RAS's computation steps fall on the series' times (two 30 s steps a minute), and which interval a step takes
-    rain from turns on that rounding: on FEMA's Brushy Creek storm, re-timing without the snap put 0.053 in more
-    rain into a 6-hour window than the unbroken run gave it; with it, 0.004 in (docs/real-models.md)."""
+    rain from turns on that rounding: on FEMA's Brushy Creek storm, re-timing without the snap put up to 0.05 in
+    more rain into a 6-hour window than the unbroken run gave it; with it, 0.013 in; with the step clock matched too
+    (``as_unbroken``), none (docs/real-models.md)."""
     return round((t - d0) * 86400.0) / 86400.0
+
+
+def as_unbroken(t: float, d0: float, step: int) -> float:
+    """A window's period-series time (days from the window's start), moved a second if needed so the step ending on it
+    takes the interval it took in the unbroken run.
+
+    HEC-RAS's step clock runs from each run's own start, so a window's steps can choose differently from the
+    unbroken run's at points that fall on a step's end (``takes_next``). Where they would, the point moves one second
+    towards the choice the unbroken run made; HEC-RAS reads series times to the second, so the step then chooses as it
+    did, and no other step changes as long as the step is longer than a second. Period series only (rain, PER-CUM and
+    PER-AVER): an interpolated series has the same value on either side of its point.
+    """
+    sec = round(t * 86400)
+    sec0 = round(d0 * 86400)
+    if sec <= 0 or step < 2 or sec % step or (sec + sec0) % step:
+        return t
+    want = takes_next(sec + sec0)
+    if takes_next(sec) == want:
+        return t
+    return (sec - 1 if want else sec + 1) / 86400
 
 
 def _slice_pairs(tokens: list[str], h0: float, h1: float) -> list[tuple[float, str]]:
@@ -277,6 +329,10 @@ def patch_hdf(path: Path, w: Window, source: Path | None = None) -> None:
 
         d0 = (w.start - w.origin).total_seconds() / 86400
         d1 = (w.end - w.origin).total_seconds() / 86400
+        try:
+            step = interval_seconds(_attr(pi, "Computation Time Step Base"))
+        except (KeyError, ValueError):
+            step = None
         bc = h["Event Conditions/Unsteady/Boundary Conditions"]
         timed = []
         bc.visititems(lambda n, o: timed.append(n) if isinstance(o, h5py.Dataset) and "Start Date" in o.attrs else None)
@@ -291,6 +347,9 @@ def patch_hdf(path: Path, w: Window, source: Path | None = None) -> None:
             else:
                 pts = window_pairs([(float(t), float(v)) for t, v in full], d0, d1)
                 keep = np.array([(window_days(t, d0), v) for t, v, _ in pts], dtype=np.float64)
+                kind = ds.attrs.get("Data Type", b"")
+                if (kind.decode() if isinstance(kind, bytes) else str(kind)).upper().startswith("PER") and step:
+                    keep[:, 0] = [as_unbroken(t, d0, step) for t in keep[:, 0]]
             attrs = dict(ds.attrs)
             del bc[name]
             nd = bc.create_dataset(name, data=keep.astype(full.dtype), maxshape=(None, full.shape[1]),

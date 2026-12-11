@@ -83,11 +83,24 @@ The wrapper writes each boundary where the engine reads it, and keeps the other 
   deterministic, and a 1e-7 nudge to those flows gives the same differences as a restart (`docs/restart-tests.md`).
 - 2D: restarts carry the cell state almost exactly; a 2D inflow line's split across its faces is the one piece found
   not to carry exactly.
-- 2D, large models: some cells (pits, steep refined cells) can't be pinned down by the solver closer than feet; a
-  rounding-sized nudge to the rain moves them as a restart does (`docs/real-models.md`).
+- 2D, large models: restarts carry the state exactly. FEMA's Brushy Creek model (403,801 cells) restarted twice in
+  a storm is bit-identical to the unbroken run, once its rain is timed as below (`docs/real-models.md`).
 - 1D linked to 2D and storage areas: restarts carry the links; each day's water through each lateral structure
   agrees with an unbroken run within 0.16% (`docs/restart-tests.md`).
 - A restart is written at the window's end when the `.b##` asks for one, the plan's own end included.
+
+## Series times and the step clock
+
+- Plan-HDF series times are read from the run's own start (the series' Start Date is ignored) and to the nearest
+  second: moving every point by 0.1 s changes nothing, by 1 s changes every choice below.
+- At a step that ends exactly on a series point, HEC-RAS 7.0.1 compares `float32(t / 3600)` (the step's time in
+  hours from the run's start) with `float32(float32(t / 86400) * 24)` (the point's time, as single-precision days
+  times 24). If the first is larger, the step takes the next interval's value. For a period series (rain) that is a
+  whole interval's rate; an interpolated series has the same value either way. On a 30 s step about one point in
+  six goes to the next interval, set by the time since the start alone (`plan.takes_next`, `scripts/rain_probe.py`).
+- So a window restarted at time T makes the choices the unbroken run made over its first hours, not at T onwards.
+  The wrapper moves each point where they would differ one second the unbroken run's way (`plan.as_unbroken`).
+  This needs a step of at least 2 s; with a 1 s step, a moved point would land on the next step.
 
 ## Results
 
@@ -106,3 +119,10 @@ The wrapper writes each boundary where the engine reads it, and keeps the other 
   <reach> <RS>` or by the connection's name, with columns named in a `Variable_Unit` attribute (`Total Flow`,
   `Stage HW`, `Stage TW`). No cumulative volumes are kept for storage areas' inflows or for structures.
 - `Results/Unsteady/Summary` has `Solution = "Unsteady Finished Successfully"` when the run completed.
+
+## Water quality
+
+`docs/water-quality.md` has what was found about HEC-RAS 7.0.1's water quality engine (`RasWaterQuality.exe`): its
+command line and files, the `.bc##` input and its two faults in Ras.exe 7.0.1, the restart file and when it is
+written, fixed steps, and the incomplete first output row of a restarted hydraulic window, which the water quality
+engine reads.

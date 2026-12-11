@@ -44,47 +44,47 @@ takes about 55 minutes.
 
 ## Restart results
 
-The first 18 hours (the storm's first half and the rise of the flood), run through the BMI unbroken and as three
-6-hour windows (`scripts/linked_test.py work/models/brushy-ble work/linked/brushy-ble-6h --hours 18 --step 6`),
+The first 18 hours (the storm's first half and the rise of the flood), run unbroken and as three 6-hour windows,
 each window started from the previous one's restart file. Hourly output, every cell.
 
 | | windows vs unbroken |
 |---|---|
-| First window (0–6 h) | identical |
-| Outflow at the boundary | peak 28,049 cfs vs 27,895 at hour 18 (0.55%); within 154 cfs at every hour |
-| Cell water surface, 99% of cells | within 0.024 ft at every hour |
-| Cells more than 0.1 ft off | at most 353 of 403,801 (hour 14) |
-| Cells more than 1 ft off | at most 50 (hour 14), up to 12.3 ft |
-| Rain per cell over a window | within 0.013 in (0.12%) |
-| Infiltration per cell over a window | within 0.008 in |
-| Time | 4,606 s unbroken, 6,292 s as three windows |
+| Cell water surface, face velocity, infiltration, excess rain | bit-identical at every hour (2.4 million water surfaces, 5.6 million face velocities) |
+| Outflow at the boundary, and its split across the faces | bit-identical; peak 27,894.693 cfs at hour 18 in both |
+| Rain per cell over a window | equal to the cumulative output's own rounding (5e-7 in); HEC-RAS restarts its rain counter at each window |
+| Time | 5,438 s unbroken, 7,156 s as three windows |
 
-- **Rain timing.** HEC-RAS reads a plan-HDF series' times from the window's start and ignores the series' own
-  Start Date, so each window's series is re-timed. The first version kept the single-precision rounding the times
-  had at their old position, which tipped which minute some of HEC-RAS's 30 s steps took rain from: a 6-hour
-  window got up to 0.053 in more rain per cell than the unbroken run, outflow was 1.2% off and 2,821 cells were more
-  than 0.1 ft off at hour 12. `plan.window_days` now snaps the re-timed times to whole seconds. A residual remains
-  (0.013 in) because even the unbroken run assigns the 1-minute storm to its steps through float32 times.
-  Keeping each time on the same side of its exact minute as in the unbroken run, instead of snapping, made it
-  worse (6–12 h window at hour 12: rain off by up to 0.0065 in against 0.0011, 61 cells more than a foot off
-  against 43), so HEC-RAS's own step times aren't exact either, and how it rounds them isn't visible from outside.
-  Snapping stays.
-- **The far cells are the model's own.** 140 cells are more than a foot off at some hour; most for one to three
-  hours, as often lower as higher, scattered over the whole basin rather than in one place. They are the cells
-  HEC-RAS itself finds hardest: in the unbroken run, 21 of them are in the top 0.1% of cells by water surface
-  error at convergence (0.14 would be expected by chance), 62% are small refined cells along breaklines (35% of all
-  cells), 11% are pits more than a foot below their lowest face (0.8% of all cells), and their steepest drop to a
-  neighbour is 7.3 ft at the median against 4.7 ft for all cells.
-  A run with no restart shows the same thing. Hours 0–12 run unbroken with every rain value scaled by 1 + 10⁻⁶
-  (`scripts/nudge_rain.py`; 0.000005 in of rain in all) put 12 cells more than a foot off the unperturbed run by
-  hour 12, up to 8.5 ft, and 7 of those 12 are among the restart's 140. So any perturbation at rounding size moves
-  these cells by feet; the restart moves more of them (43 at hour 12 against 12) because its perturbation is
-  larger, mostly the rain timing residual above, about a thousand times the nudge. HEC-RAS converges each cell to
-  0.01 ft, and in a pit or on a steep refined cell, which way a step tips (fill or spill, wet or dry) can turn on
-  less than that. The count doesn't grow from window to window: cells over 0.1 ft fall from 353 at hour 14 to 152
-  at hour 18.
-- **Cost.** The three windows took 942, 1,149 and 1,166 s, 6,292 s in all against 4,606 s unbroken: 37% more,
-  for the restart and the windows' starts under Rosetta. On a model this size, windows of a day or more keep that
-  share down.
+Getting there took two fixes, both to how a window's rain series is timed. HEC-RAS reads a plan-HDF series' times
+from the run's own start, not from the series' Start Date, so each window's series is re-timed to the window.
 
-The earlier run without the snap is kept beside it for comparison (`work/linked/brushy-ble-6h`, not committed).
+- **Re-timed times to the second.** Re-timing kept the single-precision rounding the times had at their old
+  position. `plan.window_days` snaps them to whole seconds, as HEC-RAS reads them.
+- **The step clock.** HEC-RAS's step clock also runs from the run's own start. At a step that ends exactly on a
+  series point it compares the step's time in single-precision hours with the point's time in single-precision
+  days times 24, and if the step's is larger the step takes the next interval's rain (`plan.takes_next`). Which
+  points that happens at depends on the time since the start, so a window starting at 6 h chooses as the unbroken
+  run did over its first 6 hours, not over hours 6 to 12: on Brushy's 1-minute storm, 95 of the 6–12 h window's
+  360 minute marks differed, and 102 of the 12–18 h window's. `plan.as_unbroken` moves each such point one second the unbroken run's way, so the step
+  chooses as it did; no step's rain amount changes. The rule was found with `scripts/rain_probe.py` (a point at
+  every 30 s on HEC's small 2D rain example, output every step): it gives all 2,160 steps' choices over 18 hours,
+  at 30 s and 1-minute points, in an unbroken run and in a window restarted at 6 hours, and it predicts Brushy's
+  hourly rain, unbroken and in each window, to output precision.
+
+| 6–12 h window at hour 12 | rain off by up to | cells > 1 ft off | cells bit-identical | outflow (unbroken 757.77 cfs) |
+|---|---|---|---|---|
+| times kept as they were | 0.050 in | 140 | 0.02% | 775.32 |
+| snapped to the second | 0.0011 in | 43 | 3.6% | 758.30 |
+| snapped, with the step clock | 0 | 0 | 100% | 757.77 |
+
+- **What the far cells were.** Before the step-clock fix, up to 50 cells were more than a foot off. They are cells
+  HEC-RAS converges least well (pits, small steep refined cells; 21 of the 140 were in the top 0.1% by water surface
+  error at convergence), and a one-in-a-million nudge to the rain moves cells like them by feet even with no
+  restart (`scripts/nudge_rain.py`: 12 cells by hour 12, up to 8.5 ft). That made them look like the model's own
+  noise. They weren't: the window was giving them slightly different rain, and with the same rain they come out
+  bit-identical. A wrapper that changes a model's inputs by even a rounding step can move cells like these by feet,
+  so the test is bit-identity with the unbroken run, not closeness.
+- **Cost.** The three windows took 1,288, 1,107 and 1,076 s, 7,156 s in all against 5,438 s unbroken: 32% more,
+  for the restart and each window's start under Rosetta. On a model this size, windows of a day or more keep that
+  share down. Run with `scripts/linked_test.py work/models/brushy-ble work/linked/brushy-ble-6h-rule --hours 18 --step 6`.
+
+The runs without the fixes are kept for comparison (`work/linked/brushy-ble-6h`, `brushy-ble-6h-snap`; not committed).
