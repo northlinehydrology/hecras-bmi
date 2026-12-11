@@ -52,7 +52,7 @@ each window started from the previous one's restart file. Hourly output, every c
 | Cell water surface, face velocity, infiltration, excess rain | bit-identical at every hour (2.4 million water surfaces, 5.6 million face velocities) |
 | Outflow at the boundary, and its split across the faces | bit-identical; peak 27,894.693 cfs at hour 18 in both |
 | Rain per cell over a window | equal to the cumulative output's own rounding (5e-7 in); HEC-RAS restarts its rain counter at each window |
-| Time | TIME_LINE |
+| Time | 5,438 s unbroken, 7,156 s as three windows |
 
 Getting there took two fixes, both to how a window's rain series is timed. HEC-RAS reads a plan-HDF series' times
 from the run's own start, not from the series' Start Date, so each window's series is re-timed to the window.
@@ -83,6 +83,8 @@ from the run's own start, not from the series' Start Date, so each window's seri
   noise. They weren't: the window was giving them slightly different rain, and with the same rain they come out
   bit-identical. A wrapper that changes a model's inputs by even a rounding step can move cells like these by feet,
   so the test is bit-identity with the unbroken run, not closeness.
-- **Cost.** COST_LINE
+- **Cost.** The three windows took 1,288, 1,107 and 1,076 s, 7,156 s in all against 5,438 s unbroken: 32% more,
+  for the restart and each window's start under Rosetta. On a model this size, windows of a day or more keep that
+  share down. Run with `scripts/linked_test.py work/models/brushy-ble work/linked/brushy-ble-6h-rule --hours 18 --step 6`.
 
 The runs without the fixes are kept for comparison (`work/linked/brushy-ble-6h`, `brushy-ble-6h-snap`; not committed).
