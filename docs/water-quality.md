@@ -106,13 +106,20 @@ the whole state, and otherwise within what the restart's own rounding gives.
    (its start) has the water surface and flow but not the lateral flows (0) or velocities, and the water quality
    engine reads that row. The wrapper now takes that row from the previous window's last row, the same instant
    (`WqWindows._carry_start`); cumulative series, which count from each run's start, are left alone.
-3. **Bald Eagle.** To do, once its template is read: its `.bc01` is in U.S. customary units, which `wq.py` refuses
-   until it has been checked.
+3. **Bald Eagle** (U.S. customary units, 178 cells, temperature only; scratch run with `wq.py`'s units check
+   bypassed): two days as one window against two daily windows, hydraulics and water quality restarted, fixed
+   20 s steps (the flood wave's Courant limit cut 300 s steps to 27-101 s). Temperature at day 2 within 3.6e-5 deg C
+   of the unbroken run (mean 5.5e-6). Here the hydraulic restart itself is close, not exact (1D Bald Eagle: water
+   surface within 0.001 ft, flows single precision in the restart file; `docs/restart-tests.md`), and temperature
+   carries that. Its `.bc01` holds `SI Units = F` with the met and temperatures in deg C and mb as entered; whether
+   the engine reads wind and the hydraulics' units as expected is not yet checked, so `wq.py` still refuses
+   non-SI files.
 
-Stated tolerance: temperature within 1e-5 deg C of the unbroken run at each window's end (the restart's
+Stated tolerance, where the hydraulics restart bit for bit: temperature within 1e-5 deg C of the unbroken run at each window's end (the restart's
 8-character rounding, at most half a unit in the last place of an 8-character field: 5e-6 deg C for temperatures
 from 10 to 100). In a reach that keeps its water longer than a window, these roundings add up, at most 5e-6 deg C a
-window.
+window. Where the hydraulic restart is only close (1D models whose restart keeps flows in single precision), temperature
+also carries the hydraulics' differences: 3.6e-5 deg C after two days on Bald Eagle.
 
 ## BMI variables
 
