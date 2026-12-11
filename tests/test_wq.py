@@ -5,14 +5,15 @@ wq_nutrient_unsteady.bc02: written by Ras.exe 7.0.1 for an unsteady variant of H
 so the plan is unsteady; tools/nutrient_unsteady.py).
 wq_nutrient_day1.wqrst: the engine's restart at day 1 of that model, run with fixed 600 s steps.
 """
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import h5py
 import numpy as np
 import pytest
 
-from hecras_bmi.wq import TS, Bc, WqEngineError, WqWindows, fmt8, layout, met_series, read_restart, step_range
+from hecras_bmi.wq import (TS, Bc, WqEngineError, WqWindows, fmt8, layout, met_series, read_restart, read_series,
+                           step_range)
 
 DATA = Path(__file__).parent / "data"
 NAMES = ["Ap", "NH4", "NO3", "OrgN", "TIP", "OrgP", "DO", "CBOD[1]", "Water Temperature"]
@@ -112,8 +113,34 @@ def test_step_range_reads_the_message_file(tmp_path):
     assert step_range(msg) == (27.29, 101.13)
 
 
+def write_output(path, b: Bc, extra_row=True):
+    """A .wq##.hdf as RasWaterQuality.exe 7.0.1 writes it (structure read from its output on the Saline and Bald
+    Eagle models): hourly rows from the window's start, Time Date Stamp, per-reach groups named by the river padded
+    to 16 characters and the reach, one dataset per cell '<RS up> to <RS down>' (time x constituents, float32),
+    'US Boundary' and 'DS Boundary' series, and a Constituent List (name, units). A cell's value is its initial
+    condition plus the row's hour / 1000. extra_row adds a row one step past the end, as the run goes on."""
+    L, names = layout(b), b.constituents()
+    ic = np.column_stack([b.initial()[n] for n in names])
+    end, step = float(b.get("Sim End   (days)")), float(b.get("Max time step(sec)")) / 86400
+    days = [k / 24 for k in range(int(round((end - step) * 24)) + 1)] + ([end] if extra_row else [])
+    stamps = [(b.start + timedelta(days=d)).strftime("%d%b%Y %H:%M:%S").upper() for d in days]
+    with h5py.File(path, "w") as h:
+        c = h.create_group("Concentrations")
+        c["Time"] = np.array(days)[:, None]
+        c["Time Date Stamp"] = np.array([s.encode() for s in stamps], dtype="S18")[:, None]
+        g = c.create_group("WQ Cells/Constituents")
+        g["Constituent List"] = np.array([[n.encode(), b""] for n in names], dtype="S64")
+        for k, (up, dn) in enumerate(L.cell_faces):
+            river, reach, rs = L.face_loc[up - 1]
+            rows = ic[k][None, :] + 24 * np.array(days)[:, None] / 1000
+            g.create_dataset(f"{river:<16}{reach}/{rs} to {L.face_loc[dn - 1][2]}", data=rows.astype(np.float32))
+        river, reach, rs = L.face_loc[0]
+        g[f"{river:<16}{reach}/{rs}   US Boundary"] = np.full((len(days), len(names)), -9, np.float32)
+
+
 class FakeEngine:
-    """Stands in for RasWaterQuality.exe: checks the window's .bc and writes a restart one unit warmer."""
+    """Stands in for RasWaterQuality.exe: checks the window's .bc, writes a restart one unit warmer and the cell
+    output (write_output)."""
 
     def __init__(self):
         self.bcs = []
@@ -128,6 +155,7 @@ class FakeEngine:
             head + np.int32(st.shape[0]).tobytes() + st.astype("<f8").tobytes())
         (Path(folder) / "WaterQualityExamp.wq_msg02").write_bytes(
             b"Maximum Time Step =    10.00 min\r\nMinimum Time Step =    10.00 min\r\n")
+        write_output(Path(folder) / "WaterQualityExamp.wq02.hdf", b)
         return 0.0
 
 
@@ -254,6 +282,15 @@ def test_bmi_offers_temperature_and_met(tmp_path):
         m.set_value(vp, np.array([-1.0]))
     m.set_value("atmosphere_bottom_air__pressure", np.array([101325.0]))
     assert m._wq.held_met[(0, "Barometric Pressure")] == 1013.25
+    assert m._wq.keep is None
+    m.finalize()
+    toml.write_text(toml.read_text() + 'keep_wq = "yes"\n')
+    with pytest.raises(ValueError, match="keep_wq must be true or false"):
+        HecRasBmi().initialize(str(toml))
+    toml.write_text(toml.read_text().replace('"yes"', "true"))
+    m = HecRasBmi()
+    m.initialize(str(toml))
+    assert m._wq.keep == tmp_path / "run" / "wq_results"
     m.finalize()
 
 
@@ -353,3 +390,105 @@ def test_engine_runner_is_checked():
     from hecras_bmi.wq import WqEngine
     with pytest.raises(ValueError, match="runner"):
         WqEngine(runner="wine")
+
+
+# ---------------------------------------------------------------- each window's series (.wq##.hdf)
+
+def test_read_series_reads_each_cell_by_name_in_the_grid_order(tmp_path, bc):
+    bc.fix()
+    bc.window(datetime(2000, 8, 22), 1.0, 600)
+    f = tmp_path / "x.wq02.hdf"
+    write_output(f, bc)
+    L = layout(bc)
+    times, v = read_series(f, L)
+    assert len(times) == 26 and times[0] == datetime(2000, 8, 22) and times[-1] == datetime(2000, 8, 23, 0, 10)
+    assert v.shape == (26, 17) and v.dtype == np.float64
+    t0 = bc.initial()["Water Temperature"]
+    assert np.allclose(v[0], t0, atol=1e-5) and np.allclose(v[24], t0 + 0.024, atol=1e-5)
+    _, do = read_series(f, L, "DO")
+    assert np.allclose(do[0], bc.initial()["DO"], atol=1e-5)
+    # rows after the window's start, up to and including its end: the start row and the step past the end go
+    t, w = read_series(f, L, after=datetime(2000, 8, 22), until=datetime(2000, 8, 23))
+    assert len(t) == 24 and t[0] == datetime(2000, 8, 22, 1) and t[-1] == datetime(2000, 8, 23)
+    assert np.array_equal(w, v[1:25])
+
+
+def test_read_series_refuses_what_it_cannot_find(tmp_path, bc):
+    bc.fix()
+    f = tmp_path / "x.wq02.hdf"
+    write_output(f, bc)
+    L = layout(bc)
+    with pytest.raises(KeyError, match="no 'Salinity'"):
+        read_series(f, L, "Salinity")
+    L.face_loc[0] = ("Chester Creek", "Upstream Reach", "99")
+    with pytest.raises(KeyError, match="no series for cell Chester Creek/Upstream Reach/99 - 13.18"):
+        read_series(f, L)
+    with h5py.File(tmp_path / "other.hdf", "w") as h:
+        h["x"] = [1]
+    with pytest.raises(ValueError, match="not a HEC-RAS water quality output"):
+        read_series(tmp_path / "other.hdf", layout(bc))
+
+
+def test_windows_keep_each_series_under_its_date_and_join_without_repeats(tmp_path):
+    w = WqWindows(DATA / "wq_nutrient_unsteady.bc02", "WaterQualityExamp", "02", "01", tmp_path / "wq",
+                  FakeEngine(), 600, keep=tmp_path / "kept")
+    hyd = tmp_path / "h.hdf"
+    days = [datetime(2000, 8, 21), datetime(2000, 8, 22), datetime(2000, 8, 23)]
+    for a, b in zip(days, days[1:]):
+        _hydraulics(hyd, [[0, 0], [1, 1]])
+        w.run(a, b, hyd, tmp_path / "none.c01")
+    kept = sorted(p.name for p in (tmp_path / "kept").iterdir())
+    assert kept == ["WaterQualityExamp.wq02.20000821T0000.hdf", "WaterQualityExamp.wq02.20000822T0000.hdf"]
+    first = w.series(days[0], days[1], path=tmp_path / "kept" / kept[0])
+    last = w.series(days[1], days[2])                       # the run folder's: the last window's
+    assert np.array_equal(last[1], w.series(days[1], days[2], path=tmp_path / "kept" / kept[1])[1])
+    times = first[0] + last[0]
+    assert times == [days[0] + timedelta(hours=h) for h in range(1, 49)]
+    assert not np.array_equal(first[1][-1], last[1][0])     # each window's own output, not the other's
+
+
+def test_windows_keep_nothing_by_default(tmp_path):
+    w = _windows(tmp_path)
+    hyd = tmp_path / "h.hdf"
+    _hydraulics(hyd, [[0, 0], [1, 1]])
+    with pytest.raises(FileNotFoundError, match="no water quality output"):
+        w.series(datetime(2000, 8, 21), datetime(2000, 8, 22))
+    w.run(datetime(2000, 8, 21), datetime(2000, 8, 22), hyd, tmp_path / "none.c01")
+    assert w.keep is None and sorted(p.name for p in tmp_path.iterdir()) == ["h.hdf", "wq"]
+    assert len(w.series(datetime(2000, 8, 21), datetime(2000, 8, 22))[0]) == 24
+
+
+def _bmi_with(w, windows):
+    """A HecRasBmi holding water quality windows that have run, without HEC-RAS (wq_series reads only these)."""
+    from hecras_bmi import HecRasBmi
+    m = HecRasBmi()
+    m._open, m._wq, m.windows, m.start_datetime = True, w, windows, datetime(2000, 8, 21)
+    return m
+
+
+def test_bmi_wq_series_gives_seconds_and_needs_keep_wq_for_earlier_windows(tmp_path):
+    hyd = tmp_path / "h.hdf"
+    days = [datetime(2000, 8, 21), datetime(2000, 8, 22), datetime(2000, 8, 23)]
+    for keep in (None, tmp_path / "kept"):
+        w = WqWindows(DATA / "wq_nutrient_unsteady.bc02", "WaterQualityExamp", "02", "01", tmp_path / "wq",
+                      FakeEngine(), 600, keep=keep)
+        windows = []
+        m = _bmi_with(w, windows)
+        with pytest.raises(ValueError, match="no window has run"):
+            m.wq_series()
+        for a, b in zip(days, days[1:]):
+            _hydraulics(hyd, [[0, 0], [1, 1]])
+            w.run(a, b, hyd, tmp_path / "none.c01")
+            windows.append({"start": a, "end": b} | ({"wq_results": keep / w.kept_name(a)} if keep else {}))
+        t, v = m.wq_series()
+        assert t[0] == 86400 + 3600 and t[-1] == 2 * 86400 and v.shape == (24, 17)
+        assert np.array_equal(m.wq_series(1)[1], v)
+        if keep is None:
+            with pytest.raises(ValueError, match="keep_wq = true"):
+                m.wq_series(0)
+        else:
+            t0, v0 = m.wq_series(0, "DO")
+            assert t0[0] == 3600 and t0[-1] == 86400 and v0.shape == (24, 17)
+    m._wq = None
+    with pytest.raises(ValueError, match="no water quality"):
+        m.wq_series()

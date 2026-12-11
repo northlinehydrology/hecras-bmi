@@ -104,6 +104,7 @@ class HecRasBmi(Bmi):
         step = 600                      # fixed computation step, seconds; default the .bc's maximum step
         kinetics = "win/BaldEagle.p01.hdf"   # that Windows run's plan HDF, if the preprocessed plan lacks the
                                         # water quality kinetics (Event Conditions/Water Quality)
+        keep_wq = false                 # keep each window's cell output (.wq##.hdf) in run_dir/wq_results
         runner = "auto"                 # native (Windows) or parallels (a Parallels Windows VM, from macOS)
         exe = "C:/Program Files (x86)/HEC/HEC-RAS/7.0.1/x64/RasWaterQuality.exe"   # default: this
         vm = "Windows 11"               # Parallels VM name
@@ -216,7 +217,11 @@ class HecRasBmi(Bmi):
         eng = WQ.WqEngine(c.get("exe", WQ.WqEngine.DEFAULT_EXE), c.get("runner", "auto"), c.get("vm", "Windows 11"),
                           c.get("share_host"), c.get("share_guest", r"\\psf\Home"))
         kin = (base / c["kinetics"]).resolve() if "kinetics" in c else None
-        w = WQ.WqWindows(bc, self.project, self.plan, self.geom, self.run_dir / "wq", eng, c.get("step"), kin)
+        keep = c.get("keep_wq", False)
+        if not isinstance(keep, bool):
+            raise ValueError(f"keep_wq must be true or false, not {keep!r}")
+        w = WQ.WqWindows(bc, self.project, self.plan, self.geom, self.run_dir / "wq", eng, c.get("step"), kin,
+                         self.run_dir / "wq_results" if keep else None)
         if self._step % w.step:
             raise ValueError(f"time_step {self._step} s is not a whole number of water quality steps ({w.step} s)")
         return w
@@ -374,6 +379,36 @@ class HecRasBmi(Bmi):
             else:
                 w.held_met[(int(i), m)] = held
 
+    def wq_series(self, window: int = -1, constituent: str = WQ.TEMPERATURE) -> tuple[np.ndarray, np.ndarray]:
+        """A window's sub-daily water quality series at every cell: (times, values[time, cell]).
+
+        Not a BMI variable: a BMI variable holds one value per grid element at the current time, so a series over
+        the window is offered here, beside the variables. ``times`` are seconds since the plan's start, as
+        ``get_current_time`` (``start_datetime + timedelta(seconds=t)`` for dates): every output time of the
+        engine (the ``.bc``'s ``Output Interval``) after the window's start, up to and including its end, so
+        windows joined end to end give one series without repeats. ``values`` are in the cells' order of
+        ``channel_water__temperature``'s grid, in deg C for temperature (other constituents in the ``.bc``'s
+        units), from the engine's single-precision output; rows are step averages, not states (the variable
+        ``channel_water__temperature`` holds the state at the window's end).
+
+        ``window`` indexes ``self.windows``: the last window by default; earlier ones need ``keep_wq = true``.
+        """
+        self._check_open()
+        if self._wq is None:
+            raise ValueError("no water quality: add [water_quality] to the configuration")
+        if not self.windows:
+            raise ValueError("no window has run yet: call update() first")
+        w = self.windows[window]
+        if "wq_results" in w:
+            path = w["wq_results"]
+        elif w is self.windows[-1]:
+            path = None
+        else:
+            raise ValueError("only the last window's water quality output is kept: set keep_wq = true in "
+                             "[water_quality] to read earlier windows")
+        times, values = self._wq.series(w["start"], w["end"], constituent, path)
+        return np.array([(t - self.start_datetime).total_seconds() for t in times]), values
+
     def _read_wq(self, state: np.ndarray) -> None:
         if WQ_TEMP in self._vars:
             self._vars[WQ_TEMP].value[:] = state[:, self._wq.names.index(WQ.TEMPERATURE)]
@@ -450,6 +485,8 @@ class HecRasBmi(Bmi):
         window = {"start": start, "end": end, "seconds": round(seconds, 3)}
         if window_wq is not None:
             window["wq_seconds"] = window_wq
+            if self._wq.keep is not None:
+                window["wq_results"] = self._wq.keep / self._wq.kept_name(start)
         if self._keep_results:
             kept = self.run_dir / "results" / f"{self.project}.p{self.plan}.{start:%Y%m%dT%H%M}.hdf"
             kept.parent.mkdir(exist_ok=True)
