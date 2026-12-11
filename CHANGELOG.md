@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.0 (2026-12-11)
 
 - **Each window's sub-daily water quality series.** `HecRasBmi.wq_series(window=-1, constituent="Water
   Temperature")` gives a window's output series at every water quality cell, `(times, values[time, cell])`, times in
