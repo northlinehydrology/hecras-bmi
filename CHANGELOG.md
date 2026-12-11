@@ -1,5 +1,24 @@
 # Changelog
 
+## Unreleased
+
+- **Staging a new project** (`hecras_bmi.stage`, command `hecras-bmi-stage`). From a model's own files (a new
+  geometry, plan, unsteady flow and water quality file) to a folder `initialize` runs: `build` copies the project,
+  runs each plan once in Windows HEC-RAS (`Ras.exe -c`, natively or in the Parallels VM) and stages it: the plan HDF
+  without Windows' results, the `.b##` and `.x##` with LF line endings, the `.bc##` repaired, with a study's boundary
+  temperatures and weather written into it from a CSV (`--series`; `series` lists the keys), a `model.toml` and a
+  `stage.json` record. `compute`, `stage` and `series` run the steps alone. On a study's 13 km lidar-cut temperature
+  reach, the plan staged this way runs bit-identical to the one the study staged by hand (`docs/staging.md`).
+- `compute` checks the plan (unsteady flow on) before running and the run after (each file written, the hydraulics
+  to the plan's end), and after a timeout stops its own Ras.exe by process id, leaving any other in the VM alone.
+- HEC-RAS's Windows programs run through one runner (`windows.WindowsHost`), Ras.exe and the water quality engine
+  alike. Each folder now gets its own guest folder and batch file, named for its host path, so two runs can share
+  the VM (two water quality runs used to share `C:\hecras-bmi-wq\wq`).
+- `tools/stage_model.py` and `tools/graft_geometry.py` stage through `hecras_bmi.stage`.
+- Tests: `tests/data/projects` holds the unsteady Nutrient variant as built and Windows HEC-RAS's run of it; the
+  staged plan, run on the Linux engine, is bit-identical to Windows' own results (CI), and `HECRAS_BMI_WIN=1` runs the
+  build end to end in Windows HEC-RAS.
+
 ## 0.3.0 (2026-12-11)
 
 - **Each window's sub-daily water quality series.** `HecRasBmi.wq_series(window=-1, constituent="Water

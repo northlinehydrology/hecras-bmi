@@ -49,7 +49,9 @@ closely (`docs/restart-tests.md`):
 ## How it works
 
 1. **Preprocess once, on Windows.** HEC-RAS writes the plan's `<project>.p##.tmp.hdf`, `<project>.b##` and
-   `<project>.x##` (Compute, or ras-commander's `RasPreprocess`). Those three files are all the solver reads.
+   `<project>.x##` (Compute, or ras-commander's `RasPreprocess`). Those three files are all the solver reads. For a
+   project built from scratch, `hecras-bmi-stage` runs the plan in Windows HEC-RAS (natively, or in a Parallels VM)
+   and stages its files (`docs/staging.md`).
 2. **Each window, on Linux.** The wrapper writes the window into copies of those files: the time window, the
    restart settings, and every boundary and gate series cut to the window (`plan.py`). Inputs set through the BMI
    replace a boundary's series there.
@@ -67,8 +69,9 @@ closely (`docs/restart-tests.md`):
   HEC-RAS 6.x as a separate download, and ships 7.0.1's inside its "with Linux" Windows installer
   (`scripts/extract_linux_engine.py` unpacks it).
 - **Linux x86-64**, or **Docker** anywhere else (the `rockylinux:8` image, `linux/amd64`).
-- **A preprocessed plan**: the three files above, from Windows HEC-RAS. ras-commander's `RasPreprocess` does it
-  without the interface.
+- **A preprocessed plan**: the three files above, from Windows HEC-RAS. `hecras-bmi-stage build` makes them from
+  a new project's own files (Windows HEC-RAS 7.0.1, natively or in a Parallels VM); ras-commander's `RasPreprocess`
+  also does it without the interface.
 
 ## Using it
 
@@ -130,6 +133,24 @@ since the plan's start, after the window's start up to its end, so daily windows
 `keep_wq = true`, `m.wq_series(k)` reads any window `k`, not only the last. Humidity is an input as vapour pressure
 in Pa (the `.bc##` holds it in mb, whatever unit the `.w##` file gives). `docs/water-quality.md` has how it works
 and the restart tests.
+
+### A new project
+
+A model built from scratch (a new geometry, plan, unsteady flow and water quality file) has never been run in
+Windows HEC-RAS, which alone writes the geometry's tables and the files the wrapper reads. `hecras-bmi-stage` runs
+each plan once in Windows HEC-RAS (`Ras.exe -c`, natively or in the Parallels VM the water quality engine uses) and
+stages it into a folder `initialize` runs:
+
+```bash
+hecras-bmi-stage build ras/model/Saline.prj data/stage --plan 01 --series forcing.csv
+```
+
+That copies the project to `data/stage/windows`, runs plan 01 there, and writes `data/stage/p01`: the plan HDF without
+Windows' results, the `.b01` and `.x01` with LF line endings, the `.bc01` repaired and with the CSV's boundary
+temperatures and weather written into it (`hecras-bmi-stage series <bc>` lists the keys), a `model.toml` for
+`initialize` and a `stage.json` record. `compute`, `stage` and `series` run the steps separately, and
+`hecras_bmi.stage` offers the same from Python. On a study's 13 km lidar-cut temperature reach, the plan staged
+this way ran bit-identical to the one the study staged by hand (`docs/staging.md`).
 
 ## Variables
 
@@ -211,6 +232,7 @@ and the restart tests.
 uv sync
 uv run pytest                                # unit tests; engine tests where the engine and models are present
 HECRAS_BMI_SLOW=1 uv run pytest              # and the 2D models
+HECRAS_BMI_WIN=1 uv run pytest tests/test_stage.py   # and staging end to end in Windows HEC-RAS (a VM on macOS)
 uv run python tools/bmi_conformance.py baldeagle-1d    # CSDMS's BMI tests (or any other staged model)
 ```
 
@@ -231,7 +253,8 @@ so each of the tests' initializes preprocesses its geometry, over an hour each u
 
 - `src/hecras_bmi/`: `bmi.py` (the BMI), `plan.py` (writes each window's `.b##` and plan HDF), `engine.py` (runs
   HEC's Linux engine), `wq.py` (water quality: each window's `.bc##`, the restart file, the Windows engine),
-  `geometry.py` (grids), `units.py`.
+  `stage.py` (a new project to a staged plan: Ras.exe, then the plan's files; `hecras-bmi-stage`), `windows.py`
+  (HEC-RAS's Windows programs, natively or in a Parallels VM), `geometry.py` (grids), `units.py`.
 - `tools/`: staging a model (`stage_model.py`; `graft_geometry.py` for a model whose terrain isn't at hand),
   taking one model's files out of a remote zip (`fetch_zip_members.py`), the conformance tests, the water quality
   test models (`nutrient_unsteady.py`, `bald_eagle_temperature.py`).
@@ -240,7 +263,7 @@ so each of the tests' initializes preprocesses its geometry, over an hour each u
   `nudge_rain.py` runs a plan with its rain nudged by a rounding step), `read_source.py` (which file the engine reads each boundary from) and the Linux
   engine's extraction (`docs/restart-tests.md`).
 - `docs/`: HEC-RAS notes, restart tests, a production model (`real-models.md`: FEMA's Brushy Creek BLE), water
-  quality (`water-quality.md`).
+  quality (`water-quality.md`), staging a new project (`staging.md`).
 
 ## License
 

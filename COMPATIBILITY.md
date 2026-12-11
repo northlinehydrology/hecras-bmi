@@ -15,8 +15,8 @@ version is supported only when that has been done and the suite passes on it.
 
 HEC's Linux engine is x86-64. It runs natively on Linux x86-64 (tested in CI on three small examples) and through Docker
 elsewhere.
-Windows HEC-RAS is needed once per model, to preprocess the plan; running windows with the Windows engine is not
-supported yet.
+Windows HEC-RAS is needed once per model, to preprocess the plan (`hecras-bmi-stage`, natively or in the Parallels
+VM below: `docs/staging.md`); running windows with the Windows engine is not supported yet.
 
 Water quality (optional) runs HEC-RAS 7.0.1's Windows water quality engine, `RasWaterQuality.exe`, which has no Linux
 build: natively on Windows, or on macOS in a Parallels Windows 11 VM (Apple silicon, x64 emulation) through
