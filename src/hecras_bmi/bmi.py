@@ -25,7 +25,8 @@ from bmipy import Bmi
 
 from . import geometry as G
 from .engine import Engine
-from .plan import Boundary, Window, boundaries, fmt8, gridded_rain, patch_b, patch_hdf, rst_name
+from .plan import (Boundary, Window, boundaries, fmt8, gridded_rain, interval_seconds as _interval_seconds,
+                   patch_b, patch_hdf, rst_name)
 from .units import Units
 
 TS = "Results/Unsteady/Output/Output Blocks/Base Output/Unsteady Time Series"
@@ -44,16 +45,6 @@ INFIL_DEPTH = "cell_water__infiltration_depth"
 _KINDS = {"flow": (INPUT_FLOW, "m3 s-1"), "stage": (INPUT_STAGE, "m"), "gate": (INPUT_GATE, "m"),
           "groundwater": (INPUT_GW, "m")}
 _DEPTH = {"in": 0.0254, "mm": 0.001, "cm": 0.01, "ft": 0.3048, "m": 1.0}
-
-_INTERVAL = {"SEC": 1, "MIN": 60, "HOUR": 3600, "DAY": 86400, "WEEK": 604800}
-
-
-def _interval_seconds(s: str) -> int:
-    m = re.fullmatch(r"\s*(\d+)\s*([A-Z]+?)S?\s*", s.upper())
-    if not m or m.group(2) not in _INTERVAL:
-        raise ValueError(f"can't read HEC-RAS interval {s!r}")
-    return int(m.group(1)) * _INTERVAL[m.group(2)]
-
 
 def _columns(ds) -> dict[str, int]:
     """Column index of each variable in a results table, from its Variable_Unit attribute."""
