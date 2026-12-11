@@ -20,6 +20,9 @@ classifiers = [
     "Topic :: Scientific/Engineering :: Hydrology",
 ]
 
+[project.scripts]
+hecras-bmi-stage = "hecras_bmi.stage:main"
+
 [project.urls]
 Homepage = "https://github.com/northlinehydrology/hecras-bmi"
 Issues = "https://github.com/northlinehydrology/hecras-bmi/issues"
