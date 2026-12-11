@@ -104,6 +104,25 @@ keep_results = false            # keep each window's results HDF in run_dir/resu
   NaN: HEC-RAS computes its initial conditions in the first run.
 - **Coordinates** are the model's own projection, in metres.
 
+### Water temperature
+
+HEC-RAS's 1D water quality (temperature by full energy budget, and nutrients) can run after each window's hydraulics.
+Its engine, `RasWaterQuality.exe`, is Windows only, so this runs natively on Windows or, from macOS, in a Parallels
+Windows VM through `prlctl`. Add to the TOML:
+
+```toml
+[water_quality]
+bc = "BaldEagle.bc01"           # Ras.exe's .bc## for the plan; default <project>.bc<plan> beside the plan
+step = 600                      # fixed computation step, seconds, under the cells' Courant limit
+kinetics = "win/BaldEagle.p01.hdf"   # that Windows run's plan HDF, if the preprocessed plan lacks the kinetics
+runner = "auto"                 # native (Windows) or parallels (macOS host)
+vm = "Windows 11"               # the Parallels VM; the run folder must be under the home folder
+```
+
+The `.bc##` comes from running the plan once, with water quality on, in Windows HEC-RAS 7.0.1. Each window then
+runs on that window's hydraulics from the previous window's water quality restart, and
+`channel_water__temperature` is the state at its end. `docs/water-quality.md` has how it works and the restart tests.
+
 ## Variables
 
 | Variable | Grid | Units | |
@@ -132,6 +151,9 @@ keep_results = false            # keep each window's results HDF in run_dir/resu
 | `atmosphere_water__precipitation_leq-volume_flux` | 2D cells | m s-1 | **input** and output, plans with gridded rain; NaN keeps a cell's own rain |
 | `cell_water__precipitation_depth` (`_last_update`) | 2D cells | m | rain each cell took, from HEC-RAS's cumulative depths; plans with gridded rain or a precipitation hydrograph on a 2D area |
 | `cell_water__infiltration_depth` (`_last_update`) | 2D cells | m | plans with infiltration |
+| `channel_water__temperature` | water quality cells (points) | deg_C | with `[water_quality]` |
+| `boundary_water__temperature` | temperature boundaries (points) | deg_C | **input** and output, with `[water_quality]`: upstream ends and lateral inflows (a lateral inflow at a set temperature is a point source of heat) |
+| `atmosphere_bottom_air__temperature`, `atmosphere_bottom_air_water~vapor__partial_pressure` (Pa), `land_surface_radiation~incoming~shortwave__energy_flux` (W m-2), `atmosphere__cloud_cover_fraction`, `atmosphere_bottom_air_flow__speed`, `atmosphere_bottom_air__pressure` (Pa) | met datasets (points) | | **inputs** and outputs, with `[water_quality]` |
 
 - **Grids.** Cross sections are points at the channel's centre (halfway between the bank stations). All 2D flow
   areas form one unstructured grid: nodes are HEC-RAS's face points, BMI faces are its cells, BMI edges its faces.
@@ -171,6 +193,9 @@ keep_results = false            # keep each window's results HDF in run_dir/resu
   offered; groundwater interflow volumes are the flow integrated at the plan's output interval, not at each
   computation step.
 - No `mark()` yet: volumes come since the start and over the last update.
+- Water quality: Windows only (natively, or a Parallels VM from macOS); SI-unit models only so far; a fixed step under
+  the Courant limit; temperature is the only constituent offered as a variable. Restarted, temperature is within
+  1e-5 deg C of the unbroken run at each window's end: the engine takes initial conditions as 8-character text.
 
 ## Tests
 
@@ -189,14 +214,17 @@ Neither is in this repository.
 ## Layout
 
 - `src/hecras_bmi/`: `bmi.py` (the BMI), `plan.py` (writes each window's `.b##` and plan HDF), `engine.py` (runs
-  HEC's Linux engine), `geometry.py` (grids), `units.py`.
+  HEC's Linux engine), `wq.py` (water quality: each window's `.bc##`, the restart file, the Windows engine),
+  `geometry.py` (grids), `units.py`.
 - `tools/`: staging a model (`stage_model.py`; `graft_geometry.py` for a model whose terrain isn't at hand),
-  taking one model's files out of a remote zip (`fetch_zip_members.py`), the conformance tests.
+  taking one model's files out of a remote zip (`fetch_zip_members.py`), the conformance tests, the water quality
+  test models (`nutrient_unsteady.py`, `bald_eagle_temperature.py`).
 - `scripts/`: the restart tests (`linked_test.py` runs any staged model unbroken and daily through the BMI and
   compares every result series; `rain_probe.py` measures which interval of a rain series each step takes;
   `nudge_rain.py` runs a plan with its rain nudged by a rounding step), `read_source.py` (which file the engine reads each boundary from) and the Linux
   engine's extraction (`docs/restart-tests.md`).
-- `docs/`: HEC-RAS notes, restart tests, a production model (`real-models.md`: FEMA's Brushy Creek BLE).
+- `docs/`: HEC-RAS notes, restart tests, a production model (`real-models.md`: FEMA's Brushy Creek BLE), water
+  quality (`water-quality.md`).
 
 ## License
 

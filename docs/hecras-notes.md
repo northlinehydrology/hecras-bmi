@@ -119,3 +119,10 @@ The wrapper writes each boundary where the engine reads it, and keeps the other 
   <reach> <RS>` or by the connection's name, with columns named in a `Variable_Unit` attribute (`Total Flow`,
   `Stage HW`, `Stage TW`). No cumulative volumes are kept for storage areas' inflows or for structures.
 - `Results/Unsteady/Summary` has `Solution = "Unsteady Finished Successfully"` when the run completed.
+
+## Water quality
+
+`docs/water-quality.md` has what was found about HEC-RAS 7.0.1's water quality engine (`RasWaterQuality.exe`): its
+command line and files, the `.bc##` input and its two faults in Ras.exe 7.0.1, the restart file and when it is
+written, fixed steps, and the incomplete first output row of a restarted hydraulic window, which the water quality
+engine reads.
