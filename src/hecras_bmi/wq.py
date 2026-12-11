@@ -233,6 +233,8 @@ class Bc:
 
     def set_initial(self, names: list[str], state: np.ndarray) -> None:
         """Initial conditions from a state (cells x constituents, in the order of names), 8-character fields."""
+        if not np.all(np.isfinite(state)):
+            raise ValueError("water quality state has NaN or infinite values; the engine can't start from it")
         i0 = self.lines.index("Initial Conditions")
         col = {n: k for k, n in enumerate(names)}
         i = i0 + 1
@@ -497,7 +499,11 @@ class WqWindows:
     def run(self, start: datetime, end: datetime, hydraulics: Path, xs_tables: Path) -> np.ndarray:
         """One window on hydraulics computed for exactly [start, end]; returns the state at end (cells x
         constituents) and keeps it for the next window."""
-        days = (end - start).total_seconds() / 86400
+        secs = (end - start).total_seconds()
+        if secs <= 0 or secs % self.step:
+            raise ValueError(f"water quality window of {secs:g} s: must be a whole number of {self.step:g} s steps "
+                             "(the restart falls on a step)")
+        days = secs / 86400
         b = self.template.copy()
         b.window(start, days, self.step, hydro_start=start)
         b.set_file("Hydrodynamics File", self.hdf)
