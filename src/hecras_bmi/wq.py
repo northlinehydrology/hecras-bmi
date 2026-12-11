@@ -289,13 +289,15 @@ def read_restart(path: Path) -> tuple[list[str], np.ndarray]:
 
 
 def step_range(msg: Path) -> tuple[float, float]:
-    """(min, max) computation step in seconds, from the engine's message file."""
+    """(min, max) computation step in seconds, from the engine's message file (in min, or sec under a minute)."""
     t = Path(msg).read_bytes().decode("latin-1")
-    hi = re.search(r"Maximum Time Step =\s*([\d.]+) min", t)
-    lo = re.search(r"Minimum Time Step =\s*([\d.]+) min", t)
-    if not (hi and lo):
-        raise ValueError(f"{msg}: no time step summary (did the run finish?)")
-    return float(lo.group(1)) * 60, float(hi.group(1)) * 60
+    out = []
+    for key in ("Minimum", "Maximum"):
+        m = re.search(rf"{key} Time Step =\s*([\d.]+) (min|sec)", t)
+        if not m:
+            raise ValueError(f"{msg}: no time step summary (did the run finish?)")
+        out.append(float(m.group(1)) * (60 if m.group(2) == "min" else 1))
+    return out[0], out[1]
 
 
 # ---------------------------------------------------------------- engine

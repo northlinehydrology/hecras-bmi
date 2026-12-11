@@ -108,6 +108,8 @@ def test_step_range_reads_the_message_file(tmp_path):
     msg = tmp_path / "m.wq_msg02"
     msg.write_bytes(b"...\r\n Maximum Time Step =   10.000 min\r\n Minimum Time Step =   10.000 min\r\n")
     assert step_range(msg) == (600.0, 600.0)
+    msg.write_bytes(b"Maximum Time Step =   101.13 sec\r\nMinimum Time Step =    27.29 sec\r\n")
+    assert step_range(msg) == (27.29, 101.13)
 
 
 class FakeEngine:
