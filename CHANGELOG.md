@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+
+- **Water quality (water temperature), optional.** With a `[water_quality]` table in the TOML, each window runs
+  HEC-RAS's water quality engine (`RasWaterQuality.exe`, Windows only: natively or in a Parallels VM through
+  `prlctl`) on the window's hydraulics, from the previous window's water quality restart (`wq.py`). The input is
+  Ras.exe's own `.bc##` for the plan, written once by one Windows HEC-RAS run and cut to each window; `Bc.fix()`
+  repairs two faults in Ras.exe 7.0.1's `.bc##` that stop the engine on HEC's own example.
+- New variables: `channel_water__temperature` (each water quality cell); inputs `boundary_water__temperature`
+  (upstream ends and lateral inflows) and, per met dataset, air temperature, vapour pressure, shortwave, cloud cover,
+  wind speed and pressure.
+- Windows run fixed water quality steps, one step past their end, with the restart half a step before it, so the
+  restart is the state at the window's end; the wrapper stops if the engine's steps weren't fixed.
+- `tools/nutrient_unsteady.py` makes an unsteady plan for HEC's Nutrient Example, the test model;
+  docs/water-quality.md has what was found about the engine and the restart tests.
+
 ## 0.1.1 (2026-12-10)
 
 - **Rain in a restarted window is now exactly the unbroken run's.** HEC-RAS's step clock runs from each run's own

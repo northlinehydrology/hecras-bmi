@@ -1,123 +1,143 @@
-# Water quality (water temperature): design and restart-test plan
+# Water quality (water temperature)
 
-Status, Dec 10, 2026: design. What is marked **found** was read from HEC-RAS's own files or programs; what is marked
-**to learn** is the next experiment. Nothing here is in the BMI yet.
+Status, Dec 11, 2026: in the BMI, tested on one model (below). What is marked **found** was read from HEC-RAS 7.0.1's
+own files and programs, or measured by running them.
 
 ## Why
 
 A coupled basin study needs river temperature where heat goes in (a plant's discharge, a warm tributary) and how it
 recovers downstream at low flow. HEC-RAS computes that in 1D with a full energy budget, on its own hydraulics. The
-wrapper should step it a day at a time alongside the hydraulics, take each boundary's water temperature and the
-weather from a driver, and give back temperature at each cross section.
+wrapper steps it a window at a time alongside the hydraulics, takes each boundary's water temperature and the weather
+from a driver, and gives back temperature in each water quality cell.
+
+## How a window runs
+
+1. **Hydraulics on Linux**, as for every window (`plan.py`, HEC's `RasUnsteady`).
+2. **The water quality input**, written by `wq.py` from a template: `<project>.bc##`, the text file Ras.exe hands
+   the water quality engine. Ras.exe writes it once for the plan's full simulation (one Windows HEC-RAS run of the
+   plan with water quality on); each window is cut from it.
+3. **The water quality engine on Windows**: `RasWaterQuality.exe <project>.p##.hdf`, on a copy of the window's
+   results HDF, natively on Windows or in a Parallels Windows VM through `prlctl exec` (the run folder on the shared
+   home; the guest copies it to its own disk, runs and copies back).
+4. **The state at the window's end** from the engine's restart file, which also seeds the next window.
 
 ## What HEC-RAS 7.0.1 has (found)
 
-- **A separate engine.** Water quality is `x64\RasWaterQuality.exe`, with its kinetics in `x64\Kinetics Libraries\`
-  (`TemperatureEnergyBudget.dll`, `TemperatureEquilibrium.dll`, `TemperatureConstant.dll`, `NSMI.dll`, `GCSM.dll`,
-  `Solid.dll`). HEC ships no Linux build of it: the Linux folder holds only `RasUnsteady`, `RasGeomPreprocess` and
-  `RasSteady`. So water quality runs on Windows; on a Mac, in a Windows VM.
-- **It does not read HDF.** Its imports are the C runtime (`VCRUNTIME140.dll`, the `api-ms-win-crt-*` set) and
-  Intel Fortran's (`libifcoremd.dll`, `libmmd.dll`), not HDF5. So HEC-RAS's interface must hand it the hydraulics
-  and the water quality data in files of its own, and read its results back.
-- **Inputs, in the project's `.w##` file** (text, CRLF), by constituent:
-  - `BC=<river>,<reach>,<RS>,,,,<RS to>,,,` then a `BC Time Series` block: `Time Series Mode=` 1 (a table), 4
-    (a constant, `Constant Value=`, `Constant Units=`) or 5 (computed, for shortwave and pressure); a table is
-    `Table Data= n` then (time, value) pairs, the time as a 16-character serial day (days since 30 Dec 1899) and the
-    value in 8 characters, five pairs a line. Upstream boundaries have one RS; lateral inflows a range.
-  - `IC Use Restart=`, `Restart Filename=`, then each constituent's initial value per reach (`IC=`, `IC Value=`).
-  - Dispersion, shading, `Min Cell Length=` (the water quality cells are built from the cross sections).
-  - One meteorological region (or more, `Met Assignment=`): latitude, longitude, meridian, reference elevation, and
-    time series for barometric pressure, air temperature, humidity, shortwave (or computed, with a dust
-    coefficient), cloudiness and wind.
-- **Kinetics, in `.w##.hdf`**: each library's state variables, parameters, thetas and pathways, and whether it is
-  selected (`Is Selected`). The plan HDF carries a copy under `Event Conditions/Water Quality/Kinetics Libraries`.
-- **Plan settings, in the `.p##` file**: `Run WQNet=-1`, `WQ StartDate/StartTime/EndDate/EndTime` (a window of its
-  own, inside the hydraulics), `WQ Max Comp Step`, `WQ Output Interval`, extra outputs (face flows, cell volumes,
-  mass, source and sink terms), and the restart settings `WQ Create Restart`, `WQ Fixed Restart`,
-  `WQ Restart Simtime`, `WQ Restart Date`, `WQ Restart Hour`.
-- **Restarts exist.** The plan can write a water quality restart file (`.p##.wqrst##`, per HEC-RAS users), and the
-  `.w##` can start from one (`IC Use Restart`, `Restart Filename`). The engine's log says "restart file: none
-  requested" when it isn't asked for one.
-- **Results.** HEC's 6.0 example wrote them to a labelled binary file (`.wq01`: `STARTING DATE`, `NUMBER OF
-  REACHES`, `VG CROSS SECTIONS`, `START OF TIME SERIES DATA`, values per cross section and output time) and a log
-  (`.wq_msg01`, `.wqo`) with the computed time step (13.32 min there, from the cells' Courant limit and the
-  maximum step).
-- **Windows HEC-RAS in the Parallels VM can't run its x64 HDF5 programs.** `Ras.exe -c` on the test plan stopped at
-  Windows' `RASGeomPreprocess.exe` with 0xC0000135 (DLL not found), as the 1D restart test found. HEC-RAS's
-  `hdf5.dll` needs `MSVCR100.dll` (the Visual C++ 2010 x64 runtime), and the VM's `System32` has none (only a
-  32-bit `msvcp100.dll` in `SysWOW64`). `RasWaterQuality.exe` needs `VCRUNTIME140.dll` and the universal C runtime,
-  which the VM has (`System32\vcruntime140.dll`, `ucrtbase.dll`), so the water quality engine itself should start
-  there; HEC-RAS's interface runs need the 2010 x64 runtime installed first.
+- **A separate engine, Windows only.** `x64\RasWaterQuality.exe`, with its kinetics in `x64\Kinetics Libraries\`
+  (`TemperatureEnergyBudget.dll`, `NSMI.dll` and others). HEC ships no Linux build of it. It needs the Visual C++
+  runtime and Intel Fortran's; HEC-RAS's own interface (Ras.exe), to write the template, also needs the Visual C++
+  2010 x64 runtime for its HDF5 programs.
+- **Its command line**: one argument, the plan's results HDF, full path (seen in the process list while Ras.exe ran
+  it). It reads `Geometry/GeomPreprocess` and the unsteady results from that HDF, and `<project>.bc##` beside it. It
+  writes `.wq_msg##` (messages), `.wq##` (binary results), `.wq##.hdf` (cell concentrations) and, when asked,
+  `<project>.p##.wqrst` (a restart). On the Nutrient model it ran 4 days in about 15 s in the VM.
+- **Hydraulics from Linux are Windows'.** On the Nutrient model's unsteady plan, HEC's Linux engine gives
+  bit-identical flows, water surfaces and lateral flows to Windows HEC-RAS (largest difference 0.0), and water
+  quality on either gives the same restart, bit for bit.
+- **Ras.exe can't drive it per window.** `Ras.exe -c` deletes the plan's results before it runs, so it can't run
+  water quality on hydraulics computed elsewhere; it waits on dialogs (a run hangs, invisible, until killed); and it
+  ignored a water quality start later than the hydraulics' start.
+- **Two faults in Ras.exe 7.0.1's `.bc##`**, without which the engine fails on HEC's own example: the line after
+  `Output All Steps` that the engine reads (`Step Increment = 1`) is missing, and for plans older than 7.0
+  `Kinetics Update Freq` is written as 0 (an integer divide by zero). `Bc.fix()` repairs both.
+- **The `.bc##` format** (text, CRLF): a header (`SI Units`, `Sim Start (days)`, `Sim End (days)`, `Sim
+  StartDate`, `Sim StartTime`, `Max time step(sec)`, output and restart settings, transport and dispersion); the
+  water quality faces (at cross sections) and cells (between them); for unsteady hydraulics the results file and
+  `Hydrodynamics date diff`; junctions; mass injections; initial conditions per constituent in 8-character fields,
+  ten a line; boundary series (`<constituent> at: <river> <reach> <RS>`, laterals `... <RS> - <RS>`); lateral
+  flows; per met dataset air temperature, humidity (as vapour pressure, mb), shortwave (a 10-minute table when
+  computed), cloudiness, wind and pressure; each cell's met dataset. Series are (day, value) pairs, a 20-character
+  day (8 decimals) and a 12-character value, four pairs a line, days from `Sim StartDate`.
+- **The restart file** (`.wqrst`): a 26-byte header (`Version 4.0 March 2008`), the constituent names in 32-byte
+  fields, the cell count (int32), then each cell's constituents as float64. It holds the full state in double
+  precision. But the engine doesn't read it: Ras.exe starts a run from one by writing it into the `.bc##`'s initial
+  conditions, as text in 8-character fields. HEC-RAS's own restarts round the state that way, and so do the
+  wrapper's (`Bc.set_initial`, the closest value that fits 8 characters).
+- **When a restart is written.** At the first computation step that starts at or after `Restart SimTime`, and only
+  if the run goes on past it; never at `Sim End`. Steps don't land on the restart time. So a window runs one step
+  past its end and asks for the restart half a step before it: with fixed steps that is the state at exactly the
+  window's end.
+- **Fixed steps.** The engine's step is the smaller of `Max time step(sec)` and the cells' Courant limit. A window
+  must run fixed steps for its restart to fall on its end, so the step (`step` in the TOML) must be under the
+  Courant limit; the wrapper checks the engine's message file (`Minimum Time Step` = `Maximum Time Step`) and stops
+  if not.
+- **Hydraulics only to the window's end.** A window that runs one step past the end of its hydraulics writes the
+  same restart as one on longer hydraulics (Nutrient model, day 1: identical), so each water quality window runs on
+  its own hydraulic window.
+- **Output only from day 0.** The engine writes cell output (`.wq##.hdf`) only when `Sim Start` is 0. A window
+  therefore starts on its own date (`Sim StartDate`, `Sim StartTime`) with every series shifted to it.
+- **A restarted hydraulic window's first row is incomplete.** HEC-RAS writes the window's starting row with water
+  surface and flow from the restart file, but lateral flows as 0 and velocities not yet computed. The water quality
+  engine reads it, so the wrapper copies that row from the previous window.
+- **Output rows are step averages.** `.wq##.hdf`'s cell values, labelled at step times, are averages over the step,
+  not states; the restart holds the state. The wrapper reports the restart's state.
 
 ## Test models
 
 - **HEC's Nutrient Example** (HEC-RAS 6.6 example projects, `Water Quality/Nutrient Example`): Chester Creek, one
-  reach of 18 cross sections, SI units, temperature by energy budget plus nutrients (NSM I), four days, a diurnal
-  inflow temperature and three lateral inflows with their own temperatures. Its hydraulics are steady, so it tests
-  the water quality engine's own restart apart from any hydraulic restart.
-- **Bald Eagle Creek with temperature** (built here, `tools/` script to follow): HEC's 1D unsteady example (178
-  cross sections, bridges, the gated dam, the flood wave), with water temperature only, by energy budget: a diurnal
-  inflow temperature at the upstream boundary, diurnal air temperature, constant humidity, cloudiness and wind,
-  shortwave computed for 41.13 N, 77.45 W. It tests temperature on hydraulics that are themselves restarted daily.
-- Published models (USGS's Mohawk River temperature model, SIR 2024-5005; North Santiam, OFR 2015-1006) are the
-  real-model test, as Brushy Creek is for 2D. The Mohawk release is one 104 GB zip, so it waits for disk space and a
-  way to read its members by range.
+  reach of 18 cross sections (17 water quality cells), SI units, temperature by energy budget plus nutrients (NSM I,
+  nine constituents), a diurnal inflow temperature and three lateral inflows with their own temperatures. HEC's plan
+  is steady; `tools/nutrient_unsteady.py` adds an unsteady plan (a constant inflow, the three laterals as uniform
+  lateral flows, normal depth downstream; 21-25 Aug 2000) so that the hydraulics are windowed too.
+  `tests/data/wq_nutrient_unsteady.bc02` is Ras.exe's `.bc02` for it. To stage it for the tests: run the variant
+  once in Windows HEC-RAS 7.0.1 (Compute, water quality on) for its `.b02`, `.x01` and `.bc02`; take its
+  `.p02.hdf` as `.p02.tmp.hdf` with the `Results` group removed; put the four files in `work/models/nutrient-wq`.
+  `HECRAS_BMI_WQ=1 uv run pytest tests/test_wq.py` then runs the restart test (about 2 minutes in the VM).
+- **Bald Eagle Creek with temperature** (`tools/bald_eagle_temperature.py`): HEC's 1D unsteady example with water
+  temperature by energy budget. Its `.bc01` (U.S. customary units) is the next test; see below.
 
-## How a window would run
+## Restart tests (found)
 
-Two ways, to choose between by experiment:
+The standard is the hydraulics': a stepped run reproduces the unbroken run, bit for bit where the restart carries
+the whole state, and otherwise within what the restart's own rounding gives.
 
-1. **The engine alone (preferred).** Learn which files the interface writes for `RasWaterQuality.exe` and how it
-   calls it (its command line, from the process list during a Windows run). If the hydraulic hand-over can be
-   written from the window's results HDF in Python, each window is: hydraulics on Linux as now, then the water
-   quality files written by the wrapper, then `RasWaterQuality.exe` on Windows (natively, or in the VM through
-   `prlctl exec` with the run folder on the shared home), starting from the previous window's water quality restart
-   and writing one at the window's end.
-2. **HEC-RAS's interface per window (fallback).** `Ras.exe -c` with `Run UNet=0` and `Run WQNet=-1` on the window's
-   hydraulics. Simpler, but it is the .NET interface (tens of seconds a start), it needs the window's hydraulics in
-   the plan's results HDF, and it needs a Windows that can run HEC-RAS's x64 programs.
+1. **Water quality alone in windows** (Nutrient, unbroken hydraulics, fixed 600 s steps). Three days unbroken vs a
+   day-1 restart then two days: largest temperature difference at day 3, 5.0e-13 deg C (mean 1.2e-13); other
+   constituents within 2e-6 of their units. The 8-character initial conditions round temperature by up to 4.6e-6
+   deg C at day 1, and the flow carries that out of this short reach within the window.
+2. **Both in windows, through the BMI** (`HecRasBmi` with `[water_quality]`, `scripts/wq_restart_test.py`): three
+   days as one window against three daily windows, hydraulics and water quality both restarted, fixed 600 s steps.
+   Hydraulics bit-identical. Temperature at day 3 within 1.4e-8 deg C of the unbroken run; the other eight
+   constituents within 3.1e-6. The first try gave 3.3e-3 deg C: a restarted hydraulic window's first output row
+   (its start) has the water surface and flow but not the lateral flows (0) or velocities, and the water quality
+   engine reads that row. The wrapper now takes that row from the previous window's last row, the same instant
+   (`WqWindows._carry_start`); cumulative series, which count from each run's start, are left alone.
+3. **Bald Eagle.** To do, once its template is read: its `.bc01` is in U.S. customary units, which `wq.py` refuses
+   until it has been checked.
 
-## Restart-test plan
+Stated tolerance: temperature within 1e-5 deg C of the unbroken run at each window's end (the restart's
+8-character rounding, at most half a unit in the last place of an 8-character field: 5e-6 deg C for temperatures
+from 10 to 100). In a reach that keeps its water longer than a window, these roundings add up, at most 5e-6 deg C a
+window.
 
-The standard is the hydraulics': a stepped run reproduces the unbroken run, bit for bit where the restart file
-carries the whole state, and otherwise within what the model's own response to a rounding-sized nudge gives.
-
-1. **Unbroken runs, twice.** Each test model's full plan with water quality, twice, to show runs are deterministic.
-2. **Water quality alone in windows.** The same unbroken hydraulics, water quality run as daily windows, each from
-   the previous window's water quality restart. Compare temperature at every cross section and output time. The
-   restart should carry the whole state: expect bit-identical, and if not, find what the restart file drops
-   (its precision, the time step's phase, the met series' interval choice at the window's start; see the step clock
-   below).
-3. **Both in windows.** Hydraulics and water quality as daily windows, as the BMI would run them. Temperature then
-   carries the hydraulic restart's differences (1D: water surface within 0.001 ft, flow within 0.25% on Bald Eagle).
-   Report the worst and mean temperature difference per window, and separate it from step 2's.
-4. **A nudge.** Scale the hydraulic restart's flows by 1 + 1e-7 (as `scripts/perturb_restart.py` does) and run the
-   water quality unbroken on it, to give the model's own response to rounding, the floor step 3 is judged against.
-5. **Series timing.** Water quality inputs are table series in the `.w##`. If the engine takes a step ending on a
-   series point the way `RasUnsteady` does (`plan.takes_next`: its clock from each run's start, single precision),
-   windows must re-time their points as the hydraulics' do. Test with a period-like input (a step change in inflow
-   temperature at a window edge) and a 1 s nudge of the series.
-
-Stated tolerance, to be confirmed by steps 2-4: temperature within 0.001 deg C of the unbroken run with water quality
-alone restarted, and within the nudge's response (expected under 0.01 deg C) with both restarted.
-
-## BMI variables (proposed)
-
-Water quality cells are built from the cross sections, and results are reported at cross sections, so temperature
-lives on the cross-section grid.
+## BMI variables
 
 | Variable | Grid | Units | |
 |---|---|---|---|
-| `cross_section_water__temperature` | cross sections | degC | output |
-| `boundary_water__temperature` | flow boundaries (upstream and lateral inflows) | degC | **input** and output: the temperature of the water each boundary brings; with `boundary_water__volume_flow_rate`, a point source's heat |
-| `atmosphere_air__temperature` | met regions (points) | degC | **input** |
-| `atmosphere_air_water~vapor__relative_saturation` (or the form the plan uses) | met regions | 1 | **input** |
-| `atmosphere_bottom_air__pressure` | met regions | Pa | **input**, plans with a pressure series |
-| `land_surface_radiation~incoming~shortwave__energy_flux` | met regions | W m-2 | **input**, plans with a shortwave series |
-| `atmosphere__cloud_cover_fraction` | met regions | 1 | **input** |
-| `atmosphere_bottom_air_flow__speed` | met regions | m s-1 | **input** |
+| `channel_water__temperature` | water quality cells (points) | deg_C | the state at the window's end |
+| `boundary_water__temperature` | temperature boundaries (points): upstream ends and lateral inflows | deg_C | **input** and output; a lateral inflow at a set temperature is a point source of heat |
+| `atmosphere_bottom_air__temperature` | met datasets (points) | deg_C | **input** and output |
+| `atmosphere_bottom_air_water~vapor__partial_pressure` | met datasets | Pa | **input** and output (the `.bc`'s humidity: vapour pressure) |
+| `land_surface_radiation~incoming~shortwave__energy_flux` | met datasets | W m-2 | **input** and output |
+| `atmosphere__cloud_cover_fraction` | met datasets | 1 | **input** and output |
+| `atmosphere_bottom_air_flow__speed` | met datasets | m s-1 | **input** and output |
+| `atmosphere_bottom_air__pressure` | met datasets | Pa | **input** and output |
 
-Temperature stays in degrees Celsius, as HEC-RAS and the models it couples to report it; every other value stays SI.
-Inputs replace their series over each following window and hold until set again, as the flow inputs do. Constants
-and computed series (`Time Series Mode` 4 and 5) become tables when set. Other constituents (nutrients, DO,
-arbitrary ones) can follow the same pattern once temperature works.
+- **Cells** are points midway between the cross sections at their ends, named `river/reach/RS - RS`.
+  Temperature boundaries are named `river/reach/RS` (upstream) or `river/reach/RS - RS` (laterals), at the cross
+  section or midway along the lateral. Met datasets are named as in the plan, at the middle of the cells they cover.
+- **Inputs** replace their series over each following window with the value, constant, until set again; NaN goes
+  back to the plan's own series. Values are taken as the `.bc` holds them (12 characters) and read back that way.
+  Before the first update, inputs read as their series' first value. A constant over a day flattens the diurnal
+  cycle of air temperature and shortwave; a driver that has them hourly should run hourly windows.
+- **Other constituents** (nutrients, dissolved oxygen) run and restart with temperature but aren't offered as
+  variables yet.
+
+## Limits
+
+- Water quality needs Windows: natively, or a Parallels VM from macOS (`prlctl`). Each window starts the engine
+  once; in the VM on an Apple silicon Mac under x64 emulation that is seconds to tens of seconds.
+- SI-unit `.bc##` files only, for now. 1D only (HEC-RAS 7.0.1's water quality is 1D).
+- The step must stay under the cells' Courant limit for the whole run.
+- The template `.bc##` comes from one Windows HEC-RAS run of the plan with water quality on (Ras.exe, the
+  interface).
