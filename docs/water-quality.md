@@ -45,9 +45,18 @@ from a driver, and gives back temperature in each water quality cell.
   water quality faces (at cross sections) and cells (between them); for unsteady hydraulics the results file and
   `Hydrodynamics date diff`; junctions; mass injections; initial conditions per constituent in 8-character fields,
   ten a line; boundary series (`<constituent> at: <river> <reach> <RS>`, laterals `... <RS> - <RS>`); lateral
-  flows; per met dataset air temperature, humidity (as vapour pressure, mb), shortwave (a 10-minute table when
-  computed), cloudiness, wind and pressure; each cell's met dataset. Series are (day, value) pairs, a 20-character
-  day (8 decimals) and a 12-character value, four pairs a line, days from `Sim StartDate`.
+  flows; per met dataset air temperature, humidity (as vapour pressure, mb: below), shortwave (a 10-minute table
+  when computed), cloudiness, wind and pressure; each cell's met dataset. Series are (day, value) pairs, a
+  20-character day (8 decimals) and a 12-character value, four pairs a line, days from `Sim StartDate`.
+- **Humidity in the `.bc##` is vapour pressure in mb**, whatever humidity unit the `.w##` file states: Ras.exe
+  converts it when it writes the `.bc##`, and the engine reads what Ras.exe wrote. A dew point of 3.9 deg C
+  (`Constant Value=3.9`, `Constant Units= 4` in the `.w01`) is written as `8.0755` in the Nutrient model's SI
+  `.bc02` and in Bald Eagle's U.S. customary `.bc01` alike, and 15 deg C as `17.0535` in the Saline River study's;
+  both are Tetens' saturation vapour pressure at the dew point (6.108 exp(17.27 T / (T + 237.3)) mb: 8.0755 and
+  17.0535). So anything that writes a `.bc##`'s humidity series itself writes vapour pressure in mb, not the
+  `.w##`'s unit. (HEC's manuals could not be read for this; the conversions above are Ras.exe 7.0.1's own.) The
+  wrapper's input, `atmosphere_bottom_air_water~vapor__partial_pressure`, is that vapour pressure in Pa (the `.bc`
+  value times 100).
 - **The restart file** (`.wqrst`): a 26-byte header (`Version 4.0 March 2008`), the constituent names in 32-byte
   fields, the cell count (int32), then each cell's constituents as float64. It holds the full state in double
   precision. But the engine doesn't read it: Ras.exe starts a run from one by writing it into the `.bc##`'s initial
@@ -75,6 +84,12 @@ from a driver, and gives back temperature in each water quality cell.
   engine reads it, so the wrapper copies that row from the previous window.
 - **Output rows are step averages.** `.wq##.hdf`'s cell values, labelled at step times, are averages over the step,
   not states; the restart holds the state. The wrapper reports the restart's state.
+- **The cell output file** (`.wq##.hdf`, read from the engine's output on the Saline and Bald Eagle models):
+  `Concentrations/Time Date Stamp` (rows at `Output Interval` from the window's start, which is row 0), and per
+  cell `Concentrations/WQ Cells/Constituents/<river, padded> <reach>/<RS up> to <RS down>`, time by constituent,
+  float32, columns as `Constituent List` beside them; also `US Boundary` and `DS Boundary` series and, per
+  constituent, `Concentrations/Constituents/<name>` (time by the boundary and cells). `wq.read_series` reads it by
+  cell name.
 
 ## Test models
 
@@ -115,6 +130,12 @@ the whole state, and otherwise within what the restart's own rounding gives.
    the engine reads wind and the hydraulics' units as expected is not yet checked, so `wq.py` still refuses
    non-SI files.
 
+4. **Each window's series, joined** (Nutrient, as in 2, `keep_wq = true`, Dec 11, 2026): the three daily windows'
+   `wq_series`, joined, against the unbroken window's at the same times, 288 rows (15-minute output) at 17 cells.
+   Same times, no repeats; temperature within 4.8e-6 deg C, about two units in the last place of the engine's
+   single-precision output at 20 deg C. Day 3's state still within 1.4e-8 deg C (1.37e-8), as before the series was
+   read: reading and keeping the output changes nothing.
+
 Stated tolerance, where the hydraulics restart bit for bit: temperature within 1e-5 deg C of the unbroken run at each window's end (the restart's
 8-character rounding, at most half a unit in the last place of an 8-character field: 5e-6 deg C for temperatures
 from 10 to 100). In a reach that keeps its water longer than a window, these roundings add up, at most 5e-6 deg C a
@@ -142,7 +163,36 @@ also carries the hydraulics' differences: 3.6e-5 deg C after two days on Bald Ea
   Before the first update, inputs read as their series' first value. A constant over a day flattens the diurnal
   cycle of air temperature and shortwave; a driver that has them hourly should run hourly windows.
 - **Other constituents** (nutrients, dissolved oxygen) run and restart with temperature but aren't offered as
-  variables yet.
+  variables yet (`wq_series` reads them).
+- **Humidity** is the vapour pressure in Pa: not relative humidity, not dew point, not mb. Convert first (from a dew
+  point T in deg C, Tetens' 610.8 exp(17.27 T / (T + 237.3)) Pa is what Ras.exe uses). Negative values are refused.
+
+## Each window's series
+
+`channel_water__temperature` is the state at the window's end. The engine also writes each window's output at the
+`.bc`'s `Output Interval` (hourly, for example), in `run_dir/wq/<project>.wq##.hdf`, which the next window replaces.
+
+- **`HecRasBmi.wq_series(window=-1, constituent="Water Temperature")`** returns `(times, values)`: `times` in
+  seconds since the plan's start (as `get_current_time`), every output time after the window's start up to and
+  including its end; `values[time, cell]`, cells in the order of `channel_water__temperature`'s grid, deg C for
+  temperature (other constituents in the `.bc`'s units). The window's start row (the carried state, or the
+  template's initial conditions in the first window) and any row past the end (the window runs one step on) are
+  left out, so windows joined end to end give one series with no repeats. Values are the engine's single precision
+  output, step averages.
+- **`keep_wq = true`** in `[water_quality]` keeps each window's `.wq##.hdf` as
+  `run_dir/wq_results/<project>.wq##.<start, YYYYmmddTHHMM>.hdf` (as `keep_results` keeps the hydraulics), records it
+  in the window's `windows[k]["wq_results"]`, and lets `wq_series(k)` read any window, not only the last.
+  `hecras_bmi.wq.read_series(path, layout)` reads a kept file outside the BMI.
+
+Why a method and a file rather than a BMI variable: a BMI variable is one value per element of its grid at the
+model's current time, which is how a coupler such as Basin Ledger reads it; `get_var_nbytes` must be the grid's size
+times the item size, which CSDMS's conformance tests check. A series has a time dimension that a BMI grid can't
+describe, and a flattened layout would change size with the window's length and give a coupler a variable it can't
+map. So the window-end state stays the variable, and the series sits beside the BMI, as `object_ids` does, read
+from the engine's own file. Neither changes a result: the series is read after the window has run, from the file
+the engine wrote.
+
+Joined daily series reproduce the unbroken run's: the Nutrient model's restart test (below) compares them.
 
 ## Limits
 

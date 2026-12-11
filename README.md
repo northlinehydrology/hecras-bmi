@@ -119,11 +119,17 @@ step = 600                      # fixed computation step, seconds, under the cel
 kinetics = "win/BaldEagle.p01.hdf"   # that Windows run's plan HDF, if the preprocessed plan lacks the kinetics
 runner = "auto"                 # native (Windows) or parallels (macOS host)
 vm = "Windows 11"               # the Parallels VM; the run folder must be under the home folder
+keep_wq = false                 # keep each window's cell output (.wq##.hdf) in run_dir/wq_results
 ```
 
 The `.bc##` comes from running the plan once, with water quality on, in Windows HEC-RAS 7.0.1. Each window then
 runs on that window's hydraulics from the previous window's water quality restart, and
-`channel_water__temperature` is the state at its end. `docs/water-quality.md` has how it works and the restart tests.
+`channel_water__temperature` is the state at its end. The window's sub-daily series at every cell (the engine's
+output at the `.bc`'s output interval) comes from `m.wq_series()`: `(times, values[time, cell])`, times in seconds
+since the plan's start, after the window's start up to its end, so daily windows join into one series. With
+`keep_wq = true`, `m.wq_series(k)` reads any window `k`, not only the last. Humidity is an input as vapour pressure
+in Pa (the `.bc##` holds it in mb, whatever unit the `.w##` file gives). `docs/water-quality.md` has how it works
+and the restart tests.
 
 ## Variables
 

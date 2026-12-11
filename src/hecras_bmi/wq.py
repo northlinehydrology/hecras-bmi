@@ -290,6 +290,48 @@ def read_restart(path: Path) -> tuple[list[str], np.ndarray]:
     raise ValueError(f"{path}: unexpected restart layout ({len(b)} bytes)")
 
 
+# ---------------------------------------------------------------- cell output (.wq##.hdf)
+
+CELLS = "Concentrations/WQ Cells/Constituents"
+
+
+def read_series(path: Path, lay: "Layout", constituent: str = "Water Temperature",
+                after: datetime | None = None, until: datetime | None = None) -> tuple[list[datetime], np.ndarray]:
+    """One constituent's output series at every water quality cell, from the engine's ``.wq##.hdf``.
+
+    Returns (times, values[time, cell]), cells in the order of ``lay`` (the BMI's cell grid), values as float64
+    (the file holds float32) in the ``.bc``'s units (deg C for temperature). Each cell's series is read by name,
+    ``Concentrations/WQ Cells/Constituents/<river> <reach>/<RS up> to <RS down>``, its column from the
+    ``Constituent List`` beside it. Rows are the engine's output at its output times (``Output Interval`` in the
+    ``.bc``): step averages, not states. Only rows with after < time <= until are kept, when given.
+    """
+    with h5py.File(path, "r") as h:
+        if "Concentrations/Time Date Stamp" not in h or CELLS not in h:
+            raise ValueError(f"{path}: not a HEC-RAS water quality output file (no {CELLS})")
+        stamps = [datetime.strptime((r[0] if np.ndim(r) else r).decode().strip(), "%d%b%Y %H:%M:%S")
+                  for r in h["Concentrations/Time Date Stamp"][:]]
+        g = h[CELLS]
+        names = [(r[0] if np.ndim(r) else r).decode("latin-1").strip() for r in g["Constituent List"][:]]
+        if constituent not in names:
+            raise KeyError(f"{path}: no {constituent!r} in its output ({names})")
+        col = names.index(constituent)
+        reaches = {" ".join(k.split()): g[k] for k in g if isinstance(g[k], h5py.Group)}
+        cols = []
+        for up, dn in lay.cell_faces:
+            (river, reach, rs_up), rs_dn = lay.face_loc[up - 1], lay.face_loc[dn - 1][2]
+            grp = reaches.get(" ".join(f"{river} {reach}".split()))
+            name = f"{rs_up} to {rs_dn}"
+            if grp is None or name not in grp:
+                raise KeyError(f"{path}: no series for cell {river}/{reach}/{rs_up} - {rs_dn}")
+            d = grp[name]
+            if d.ndim != 2 or d.shape[1] != len(names):
+                raise ValueError(f"{path}: {d.name} has shape {d.shape}, not (time, {len(names)} constituents)")
+            cols.append(d[:, col])
+    values = np.column_stack(cols).astype(np.float64) if cols else np.empty((len(stamps), 0))
+    keep = [k for k, t in enumerate(stamps) if (after is None or t > after) and (until is None or t <= until)]
+    return [stamps[k] for k in keep], values[keep]
+
+
 def step_range(msg: Path) -> tuple[float, float]:
     """(min, max) computation step in seconds, from the engine's message file (in min, or sec under a minute)."""
     t = Path(msg).read_bytes().decode("latin-1")
@@ -437,8 +479,10 @@ def met_series(b: Bc) -> list[dict[str, Series]]:
 
 # ---------------------------------------------------------------- windows
 
-# the .bc's met series: (BMI input name, units, factor from .bc units to SI). An SI .bc holds deg C, mb and W m-2;
-# humidity is the vapour pressure Ras.exe works out from the .w## file's humidity, whatever units it was given in.
+# the .bc's met series: (BMI input name, units, factor from .bc units to SI). An SI .bc holds deg C, mb and W m-2.
+# Humidity in the .bc is vapour pressure in mb, whatever humidity unit the .w## file states: Ras.exe converts it
+# (a dew point of 3.9 deg C, "Constant Units= 4", is written as 8.0755 mb, Tetens' saturation vapour pressure at
+# 3.9 deg C; 15 deg C as 17.0535), in U.S. customary plans too. The BMI input is that vapour pressure in Pa.
 MET_INPUTS = {
     "Air Temperature": ("atmosphere_bottom_air__temperature", "deg_C", 1.0),
     "Humidity": ("atmosphere_bottom_air_water~vapor__partial_pressure", "Pa", 100.0),
@@ -460,8 +504,10 @@ class WqWindows:
     """
 
     def __init__(self, template: Path, project: str, plan: str, geom: str, folder: Path, engine: WqEngine,
-                 step: float | None = None, kinetics: Path | None = None):
+                 step: float | None = None, kinetics: Path | None = None, keep: Path | None = None):
         self.template = Bc.read(template)
+        # where to keep each window's cell output (.wq##.hdf) under a dated name; None: only the last window's
+        self.keep = Path(keep) if keep else None
         # the kinetics (Event Conditions/Water Quality) the engine reads from the plan HDF; a plan preprocessed
         # without water quality lacks them, and the Windows run that wrote the .bc## has them
         self.kinetics = Path(kinetics) if kinetics else None
@@ -491,6 +537,23 @@ class WqWindows:
     @property
     def restart(self) -> str:
         return f"{self.project}.p{self.plan}.wqrst"
+
+    @property
+    def output(self) -> Path:
+        """The last window's cell output, ``<project>.wq##.hdf`` in the run folder (replaced by the next window)."""
+        return self.folder / f"{self.project}.wq{self.plan}.hdf"
+
+    def kept_name(self, start: datetime) -> str:
+        return f"{self.project}.wq{self.plan}.{start:%Y%m%dT%H%M}.hdf"
+
+    def series(self, start: datetime, end: datetime, constituent: str = TEMPERATURE,
+               path: Path | None = None) -> tuple[list[datetime], np.ndarray]:
+        """A window's output series at every cell, rows after start up to and including end (``read_series``);
+        from ``path`` (a kept file) or the last window's output."""
+        f = Path(path) if path is not None else self.output
+        if not f.exists():
+            raise FileNotFoundError(f"{f}: no water quality output (no window has run, or the engine wrote none)")
+        return read_series(f, self.layout, constituent, after=start, until=end)
 
     def value_at_start(self, label: str) -> float:
         s = next(x for x in self.template.series() if x.label == label)
@@ -544,6 +607,9 @@ class WqWindows:
         if st.shape[0] != self.layout.n_cells:
             raise WqEngineError(f"restart has {st.shape[0]} cells, the .bc {self.layout.n_cells}")
         self.state = st
+        if self.keep is not None and self.output.exists():
+            self.keep.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(self.output, self.keep / self.kept_name(start))
         return st
 
     def _add_kinetics(self, hdf: Path) -> None:

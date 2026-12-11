@@ -1,5 +1,25 @@
 # Changelog
 
+## Unreleased
+
+- **Each window's sub-daily water quality series.** `HecRasBmi.wq_series(window=-1, constituent="Water
+  Temperature")` gives a window's output series at every water quality cell, `(times, values[time, cell])`, times in
+  seconds since the plan's start, every output time after the window's start up to and including its end, so
+  windows join into one series without repeats. Read from the engine's `.wq##.hdf` by cell name
+  (`wq.read_series`), in the order of `channel_water__temperature`'s grid. A method beside the BMI, not a BMI
+  variable: a BMI variable is one value per grid element now, and a series has a time dimension
+  (docs/water-quality.md).
+- `keep_wq = true` in `[water_quality]` keeps each window's `.wq##.hdf` as
+  `run_dir/wq_results/<project>.wq##.<start>.hdf`, as `keep_results` keeps the hydraulics, recorded in
+  `windows[k]["wq_results"]`; `wq_series(k)` then reads any window. Before, the next window cleared the file.
+- **Humidity's unit documented.** The `.bc##` holds humidity as vapour pressure in mb whatever the `.w##` file's
+  humidity unit: Ras.exe converts (a 3.9 deg C dew point becomes 8.0755 mb, Tetens' formula), in SI and U.S.
+  customary plans alike. The input `atmosphere_bottom_air_water~vapor__partial_pressure` is that vapour pressure in
+  Pa, said so in its docstring, and a negative one is refused.
+- The water quality restart test (`scripts/wq_restart_test.py`, `HECRAS_BMI_WQ=1`) also compares the daily windows'
+  joined series with the unbroken run's: within 4.8e-6 deg C on the Nutrient model (single-precision output), and
+  the window-end state as before (1.37e-8 deg C).
+
 ## 0.2.0 (2026-12-11)
 
 - **Water quality (water temperature), optional.** With a `[water_quality]` table in the TOML, each window runs
