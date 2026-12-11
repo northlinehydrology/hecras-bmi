@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.0 (2026-12-11)
 
 - **Water quality (water temperature), optional.** With a `[water_quality]` table in the TOML, each window runs
   HEC-RAS's water quality engine (`RasWaterQuality.exe`, Windows only: natively or in a Parallels VM through
@@ -14,6 +14,8 @@
   restart is the state at the window's end; the wrapper stops if the engine's steps weren't fixed.
 - `tools/nutrient_unsteady.py` makes an unsteady plan for HEC's Nutrient Example, the test model;
   docs/water-quality.md has what was found about the engine and the restart tests.
+- Water quality stops before running a window that isn't a whole number of its steps (the restart would miss the
+  window's end) or a state with NaN, and each error path has a test.
 - CSDMS's BMI conformance tests (bmi-tester, every stage, with its unit checks) in CI, on every push and each night,
   on three small examples of HEC's now in the repository (`tests/data/models`), with HEC-RAS 7.0.1's Linux engine
   taken out of HEC's installer; the suite runs there with the engine too. bmi-tester is pinned to CSDMS's main

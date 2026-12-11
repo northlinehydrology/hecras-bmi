@@ -37,7 +37,9 @@ uv run python tools/bmi_conformance.py baldeagle-1d
 ```
 
 Tests that run HEC-RAS need HEC's Linux engine and the staged example models (README, Tests). CI runs the tests that
-need neither, on Linux, macOS and Windows.
+need neither on Linux, macOS and Windows, and on Linux the whole suite and CSDMS's BMI conformance tests with HEC's
+engine on the three examples in `tests/data/models`. The water quality restart test needs the Windows water quality
+engine and runs locally (`HECRAS_BMI_WQ=1`).
 
 ## Releasing
 

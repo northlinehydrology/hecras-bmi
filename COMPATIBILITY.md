@@ -7,13 +7,14 @@ version is supported only when that has been done and the suite passes on it.
 
 | HEC-RAS | Engine | Status | Tested on |
 |---|---|---|---|
-| 7.0.1 (June 2026) | Linux, from the "with Linux" Windows installer | **In development** | macOS 14 arm64 through Docker (`rockylinux:8`, `linux/amd64`, Rosetta); HEC's Bald Eagle 1D and 2D examples |
+| 7.0.1 (June 2026) | Linux, from the "with Linux" Windows installer | **In development** | macOS 14 arm64 through Docker (`rockylinux:8`, `linux/amd64`, Rosetta); HEC's Bald Eagle 1D and 2D examples. Linux x86-64 natively in CI (GitHub's ubuntu-latest): Bald Eagle 1D, the mixed-flow stage example and the groundwater interflow example |
 | 6.x | Linux download | Not tested | — |
 | 2025 (alpha) | | Not tested: a new solver | — |
 
 ## Platforms
 
-HEC's Linux engine is x86-64. It runs natively on Linux x86-64 (not yet tested here) and through Docker elsewhere.
+HEC's Linux engine is x86-64. It runs natively on Linux x86-64 (tested in CI on three small examples) and through Docker
+elsewhere.
 Windows HEC-RAS is needed once per model, to preprocess the plan; running windows with the Windows engine is not
 supported yet.
 

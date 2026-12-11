@@ -249,3 +249,101 @@ def test_bmi_offers_temperature_and_met(tmp_path):
     m.set_value("atmosphere_bottom_air__pressure", np.array([101325.0]))
     assert m._wq.held_met[(0, "Barometric Pressure")] == 1013.25
     m.finalize()
+
+
+# ---------------------------------------------------------------- edge cases
+
+def _windows(tmp_path, engine=None, step=600):
+    return WqWindows(DATA / "wq_nutrient_unsteady.bc02", "WaterQualityExamp", "02", "01", tmp_path / "wq",
+                     engine or FakeEngine(), step)
+
+
+def test_us_units_bc_is_refused(tmp_path, bc):
+    bc.set("SI Units", "F")
+    us = tmp_path / "us.bc02"
+    bc.write(us)
+    with pytest.raises(NotImplementedError, match="U.S. customary"):
+        WqWindows(us, "WaterQualityExamp", "02", "01", tmp_path / "wq", FakeEngine(), 600)
+
+
+@pytest.mark.parametrize("step", [0, -600, 700])
+def test_step_must_divide_a_day(tmp_path, step):
+    with pytest.raises(ValueError, match="must divide a day"):
+        _windows(tmp_path, step=step)
+
+
+@pytest.mark.parametrize("hours", [0, 0.25, 1.05])
+def test_window_must_be_whole_steps(tmp_path, hours):
+    from datetime import timedelta
+    w = _windows(tmp_path)
+    hyd = tmp_path / "h.hdf"
+    _hydraulics(hyd, [[0, 0], [1, 1]])
+    t0 = datetime(2000, 8, 21)
+    with pytest.raises(ValueError, match="whole number"):
+        w.run(t0, t0 + timedelta(hours=hours), hyd, tmp_path / "none.c01")
+
+
+def test_short_window_of_whole_steps_runs(tmp_path):
+    from datetime import timedelta
+    eng = FakeEngine()
+    w = _windows(tmp_path, eng)
+    hyd = tmp_path / "h.hdf"
+    _hydraulics(hyd, [[0, 0], [1, 1]])
+    t0 = datetime(2000, 8, 21)
+    w.run(t0, t0 + timedelta(hours=1), hyd, tmp_path / "none.c01")
+    b = eng.bcs[0]
+    assert float(b.get("Sim End   (days)")) == pytest.approx(4200 / 86400)
+    assert float(b.get("Restart SimTime")) == pytest.approx(3300 / 86400)
+
+
+def test_set_initial_refuses_nan(bc):
+    names = bc.constituents()
+    st = np.column_stack([bc.initial()[n] for n in names])
+    st[3, -1] = np.nan
+    with pytest.raises(ValueError, match="NaN"):
+        bc.set_initial(names, st)
+
+
+def test_read_restart_refuses_other_files(tmp_path):
+    p = tmp_path / "x.wqrst"
+    p.write_bytes(b"not a restart")
+    with pytest.raises(ValueError, match="not a HEC-RAS"):
+        read_restart(p)
+    good = (DATA / "wq_nutrient_day1.wqrst").read_bytes()
+    p.write_bytes(good[:-8])   # one value short
+    with pytest.raises(ValueError, match="unexpected restart layout"):
+        read_restart(p)
+
+
+def test_step_range_needs_the_summary(tmp_path):
+    msg = tmp_path / "m.wq_msg02"
+    msg.write_bytes(b"run stopped\r\n")
+    with pytest.raises(ValueError, match="no time step summary"):
+        step_range(msg)
+
+
+@pytest.mark.parametrize("change, match", [("names", "constituents"), ("cells", "cells")])
+def test_windows_check_the_restart_against_the_bc(tmp_path, change, match):
+    class Wrong(FakeEngine):
+        def run(self, folder, hdf_name):
+            super().run(folder, hdf_name)
+            p = Path(folder) / "WaterQualityExamp.p02.wqrst"
+            names, st = read_restart(p)
+            if change == "names":
+                names = names[::-1]
+            else:
+                st = st[:-1]
+            head = b"Version 4.0 March 2008\t\0\0\0" + b"".join(n.encode().ljust(32) for n in names)
+            p.write_bytes(head + np.int32(st.shape[0]).tobytes() + st.astype("<f8").tobytes())
+    w = _windows(tmp_path, Wrong())
+    hyd = tmp_path / "h.hdf"
+    _hydraulics(hyd, [[0, 0], [1, 1]])
+    with pytest.raises(WqEngineError, match=match):
+        w.run(datetime(2000, 8, 21), datetime(2000, 8, 22), hyd, tmp_path / "none.c01")
+    assert w.state is None   # a bad restart is not carried to the next window
+
+
+def test_engine_runner_is_checked():
+    from hecras_bmi.wq import WqEngine
+    with pytest.raises(ValueError, match="runner"):
+        WqEngine(runner="wine")
