@@ -114,6 +114,7 @@ Windows VM through `prlctl`. Add to the TOML:
 [water_quality]
 bc = "BaldEagle.bc01"           # Ras.exe's .bc## for the plan; default <project>.bc<plan> beside the plan
 step = 600                      # fixed computation step, seconds, under the cells' Courant limit
+kinetics = "win/BaldEagle.p01.hdf"   # that Windows run's plan HDF, if the preprocessed plan lacks the kinetics
 runner = "auto"                 # native (Windows) or parallels (macOS host)
 vm = "Windows 11"               # the Parallels VM; the run folder must be under the home folder
 ```

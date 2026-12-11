@@ -39,6 +39,7 @@ import h5py
 import numpy as np
 
 TS = "Results/Unsteady/Output/Output Blocks/Base Output/Unsteady Time Series"
+KINETICS = "Event Conditions/Water Quality"
 _PAIR = re.compile(r"^( *-?\d+\.\d{8})(.{12})")
 _INT = re.compile(r"^ *-?\d+$")
 
@@ -455,8 +456,11 @@ class WqWindows:
     """
 
     def __init__(self, template: Path, project: str, plan: str, geom: str, folder: Path, engine: WqEngine,
-                 step: float | None = None):
+                 step: float | None = None, kinetics: Path | None = None):
         self.template = Bc.read(template)
+        # the kinetics (Event Conditions/Water Quality) the engine reads from the plan HDF; a plan preprocessed
+        # without water quality lacks them, and the Windows run that wrote the .bc## has them
+        self.kinetics = Path(kinetics) if kinetics else None
         self.fixes = self.template.fix()
         if self.template.get("SI Units").upper() != "T":
             raise NotImplementedError(f"{Path(template).name}: water quality in U.S. customary units isn't "
@@ -516,6 +520,7 @@ class WqWindows:
         b.write(f / f"{self.project}.bc{self.plan}")
         shutil.copy2(hydraulics, f / self.hdf)
         self._carry_start(f / self.hdf)
+        self._add_kinetics(f / self.hdf)
         if xs_tables.exists():   # steady hydraulics' property tables; unsteady runs read the plan HDF
             shutil.copy2(xs_tables, f / xs_tables.name)
         self.engine.run(f, self.hdf)
@@ -532,6 +537,19 @@ class WqWindows:
             raise WqEngineError(f"restart has {st.shape[0]} cells, the .bc {self.layout.n_cells}")
         self.state = st
         return st
+
+    def _add_kinetics(self, hdf: Path) -> None:
+        with h5py.File(hdf, "r+") as h:
+            if KINETICS in h:
+                return
+            if self.kinetics is None:
+                raise WqEngineError(f"the plan HDF has no {KINETICS} (water quality kinetics): set kinetics in "
+                                    "[water_quality] to the .p##.hdf of the Windows run that wrote the .bc##")
+            with h5py.File(self.kinetics, "r") as k:
+                if KINETICS not in k:
+                    raise WqEngineError(f"{self.kinetics} has no {KINETICS}")
+                h.require_group("Event Conditions")
+                k.copy(k[KINETICS], h["Event Conditions"], "Water Quality")
 
     def _carry_start(self, hdf: Path) -> None:
         """Give a restarted window's first output row the previous window's last: the same instant.

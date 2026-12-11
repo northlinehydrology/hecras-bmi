@@ -66,6 +66,10 @@ from a driver, and gives back temperature in each water quality cell.
   its own hydraulic window.
 - **Output only from day 0.** The engine writes cell output (`.wq##.hdf`) only when `Sim Start` is 0. A window
   therefore starts on its own date (`Sim StartDate`, `Sim StartTime`) with every series shifted to it.
+- **Kinetics come from the plan HDF.** The engine reads the kinetics libraries (`Event Conditions/Water Quality`)
+  from the plan HDF it is given, and stops ("No kinetics libraries are specifed") without them. A plan
+  preprocessed without water quality lacks them; the `.p##.hdf` of the Windows run that wrote the `.bc##` has them,
+  and the wrapper copies them into each window's hydraulics (`kinetics` in the TOML).
 - **A restarted hydraulic window's first row is incomplete.** HEC-RAS writes the window's starting row with water
   surface and flow from the restart file, but lateral flows as 0 and velocities not yet computed. The water quality
   engine reads it, so the wrapper copies that row from the previous window.

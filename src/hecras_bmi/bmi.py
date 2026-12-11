@@ -102,6 +102,8 @@ class HecRasBmi(Bmi):
         [water_quality]                 # optional: HEC-RAS water quality (Windows engine), after each window
         bc = "BaldEagle.bc01"           # Ras.exe's .bc## for the plan; default <project>.bc<plan> beside the plan
         step = 600                      # fixed computation step, seconds; default the .bc's maximum step
+        kinetics = "win/BaldEagle.p01.hdf"   # that Windows run's plan HDF, if the preprocessed plan lacks the
+                                        # water quality kinetics (Event Conditions/Water Quality)
         runner = "auto"                 # native (Windows) or parallels (a Parallels Windows VM, from macOS)
         exe = "C:/Program Files (x86)/HEC/HEC-RAS/7.0.1/x64/RasWaterQuality.exe"   # default: this
         vm = "Windows 11"               # Parallels VM name
@@ -213,7 +215,8 @@ class HecRasBmi(Bmi):
                                     "with water quality in Windows HEC-RAS)")
         eng = WQ.WqEngine(c.get("exe", WQ.WqEngine.DEFAULT_EXE), c.get("runner", "auto"), c.get("vm", "Windows 11"),
                           c.get("share_host"), c.get("share_guest", r"\\psf\Home"))
-        w = WQ.WqWindows(bc, self.project, self.plan, self.geom, self.run_dir / "wq", eng, c.get("step"))
+        kin = (base / c["kinetics"]).resolve() if "kinetics" in c else None
+        w = WQ.WqWindows(bc, self.project, self.plan, self.geom, self.run_dir / "wq", eng, c.get("step"), kin)
         if self._step % w.step:
             raise ValueError(f"time_step {self._step} s is not a whole number of water quality steps ({w.step} s)")
         return w

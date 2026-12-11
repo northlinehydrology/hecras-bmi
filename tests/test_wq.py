@@ -135,6 +135,7 @@ def _hydraulics(path, laterals):
         g["Time"] = np.arange(len(laterals), dtype=float)
         g["Cross Sections/Flow Lateral"] = np.array(laterals, dtype=np.float32)
         g["Cross Sections/Flow Volume Cumulative"] = np.array(laterals, dtype=np.float32)
+        h.create_group("Event Conditions/Water Quality/Kinetics Libraries")
 
 
 def test_windows_chain_restarts_and_hold_inputs(tmp_path):
@@ -161,6 +162,24 @@ def test_windows_chain_restarts_and_hold_inputs(tmp_path):
     with h5py.File(tmp_path / "wq" / "WaterQualityExamp.p02.hdf") as h:
         assert h[TS]["Cross Sections/Flow Lateral"][0].tolist() == [2, 2]          # from window 1's last row
         assert h[TS]["Cross Sections/Flow Volume Cumulative"][0].tolist() == [0, 0]  # left alone
+
+
+def test_kinetics_come_from_the_windows_run_when_the_plan_lacks_them(tmp_path):
+    w = WqWindows(DATA / "wq_nutrient_unsteady.bc02", "WaterQualityExamp", "02", "01", tmp_path / "wq",
+                  FakeEngine(), 600)
+    hyd = tmp_path / "h.hdf"
+    _hydraulics(hyd, [[0, 0], [1, 1]])
+    with h5py.File(hyd, "r+") as h:
+        del h["Event Conditions"]
+    with pytest.raises(WqEngineError, match="set kinetics"):
+        w.run(datetime(2000, 8, 21), datetime(2000, 8, 22), hyd, tmp_path / "none.c01")
+    win = tmp_path / "win.hdf"
+    with h5py.File(win, "w") as h:
+        h.create_dataset("Event Conditions/Water Quality/Kinetics Libraries/TemperatureEnergyBudget/x", data=[1.0])
+    w.kinetics = win
+    w.run(datetime(2000, 8, 21), datetime(2000, 8, 22), hyd, tmp_path / "none.c01")
+    with h5py.File(tmp_path / "wq" / "WaterQualityExamp.p02.hdf") as h:
+        assert h["Event Conditions/Water Quality/Kinetics Libraries/TemperatureEnergyBudget/x"][0] == 1.0
 
 
 def test_windows_stop_when_steps_were_not_fixed(tmp_path):

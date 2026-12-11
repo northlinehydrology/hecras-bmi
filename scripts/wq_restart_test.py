@@ -21,12 +21,14 @@ from hecras_bmi.bmi import HecRasBmi
 TOLERANCE = 1e-5   # deg C: the 8-character initial conditions' rounding (docs/water-quality.md)
 
 
-def run(plan: Path, days: int, step_s: int, update_s: int, runner: str, work: Path, engine: str):
+def run(plan: Path, days: int, step_s: int, update_s: int, runner: str, work: Path, engine: str,
+        kinetics: Path | None = None):
     toml = work / f"w{update_s}.toml"
     toml.write_text("\n".join([
         f'plan = "{plan}"', f'engine = "{engine}"', 'runner = "auto"',
         f'run_dir = "{work / f"run{update_s}"}"', f"time_step = {update_s}",
-        "[water_quality]", f"step = {step_s}", f'runner = "{runner}"', ""]))
+        "[water_quality]", f"step = {step_s}", f'runner = "{runner}"',
+        *([f'kinetics = "{kinetics}"'] if kinetics else []), ""]))
     m = HecRasBmi()
     m.initialize(str(toml))
     while m.get_current_time() < days * 86400 - 1:
@@ -43,13 +45,14 @@ def main(argv=None) -> int:
     a.add_argument("--step", type=int, default=600)
     a.add_argument("--runner", default="auto")
     a.add_argument("--engine", default=os.environ.get("HECRAS_ENGINE"), help="HEC's Linux engine folder")
+    a.add_argument("--kinetics", type=Path, help="the Windows run's .p##.hdf, if the plan lacks the kinetics")
     a.add_argument("--work", type=Path, help="run folder; default a temporary folder under the plan's")
     o = a.parse_args(argv)
     if not o.engine:
         a.error("no HEC-RAS Linux engine: --engine or HECRAS_ENGINE")
     work = o.work or Path(tempfile.mkdtemp(prefix="wqrt-", dir=o.plan.resolve().parent))
-    names, whole, tw, _ = run(o.plan.resolve(), o.days, o.step, o.days * 86400, o.runner, work, o.engine)
-    _, daily, td, windows = run(o.plan.resolve(), o.days, o.step, 86400, o.runner, work, o.engine)
+    names, whole, tw, _ = run(o.plan.resolve(), o.days, o.step, o.days * 86400, o.runner, work, o.engine, o.kinetics)
+    _, daily, td, windows = run(o.plan.resolve(), o.days, o.step, 86400, o.runner, work, o.engine, o.kinetics)
     for k, n in enumerate(names):
         print(f"{n:20s} max |diff| {np.abs(whole[:, k] - daily[:, k]).max():.3g}")
     dt = np.abs(tw - td).max()
