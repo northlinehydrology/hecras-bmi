@@ -13,11 +13,13 @@ at a time alongside other models.
 Center (HEC).** It is named for HEC-RAS so that people looking for that model can find it, and it will be renamed
 if HEC asks. It contains no HEC software: you install HEC-RAS yourself, under HEC's terms.
 
-**Status:** 0.1.1, released 2026-12-10 ([PyPI](https://pypi.org/project/hecras-bmi/), [Zenodo](https://doi.org/10.5281/zenodo.25034292)); early, expect changes. Tested on HEC-RAS 7.0.1's Linux engine with six of HEC's examples
+**Status:** 0.2.0, released 2026-12-11 ([PyPI](https://pypi.org/project/hecras-bmi/), [Zenodo](https://doi.org/10.5281/zenodo.25034292)); early, expect changes. Tested on HEC-RAS 7.0.1's Linux engine with six of HEC's examples
 (Bald Eagle Creek in 1D; in 2D with an internal dam; as a 1D river linked to 2D and storage areas; in 2D with
 gridded rain and infiltration; a mixed-flow reach with a stage boundary; and the groundwater interflow example)
 and one of FEMA's production 2D models (Brushy Creek, Texas),
-on macOS (Apple silicon, through Docker) only (COMPATIBILITY.md).
+on macOS (Apple silicon, through Docker), and natively on Linux x86-64 in CI with three of the examples. Water
+temperature (optional) runs HEC-RAS's Windows water quality engine, tested on HEC's Nutrient Example in a Windows VM
+(COMPATIBILITY.md).
 
 ## Why
 
@@ -188,7 +190,7 @@ runs on that window's hydraulics from the previous window's water quality restar
   with an unbroken run by bit-identity, not by closeness.
 - Not settable yet: rating curves and normal depth, rules, internal stage and flow boundaries, gridded
   evapotranspiration and wind, and rain on plans without gridded rain. Untested: 2D boundary-line stage
-  hydrographs, SI-unit models, HEC-RAS 6.x engines, Windows, Linux x86-64 natively.
+  hydrographs, SI-unit models, HEC-RAS 6.x engines, Windows.
 - Structure flows are rates at the window's end. HEC-RAS keeps no cumulative volume for structures, so none is
   offered; groundwater interflow volumes are the flow integrated at the plan's output interval, not at each
   computation step.
