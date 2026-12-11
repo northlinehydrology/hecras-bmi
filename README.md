@@ -13,7 +13,7 @@ at a time alongside other models.
 Center (HEC).** It is named for HEC-RAS so that people looking for that model can find it, and it will be renamed
 if HEC asks. It contains no HEC software: you install HEC-RAS yourself, under HEC's terms.
 
-**Status:** 0.1.0, released 2026-12-09 ([PyPI](https://pypi.org/project/hecras-bmi/), [Zenodo](https://doi.org/10.5281/zenodo.25034292)); early, expect changes. Tested on HEC-RAS 7.0.1's Linux engine with six of HEC's examples
+**Status:** 0.1.1, released 2026-12-10 ([PyPI](https://pypi.org/project/hecras-bmi/), [Zenodo](https://doi.org/10.5281/zenodo.25034292)); early, expect changes. Tested on HEC-RAS 7.0.1's Linux engine with six of HEC's examples
 (Bald Eagle Creek in 1D; in 2D with an internal dam; as a 1D river linked to 2D and storage areas; in 2D with
 gridded rain and infiltration; a mixed-flow reach with a stage boundary; and the groundwater interflow example)
 and one of FEMA's production 2D models (Brushy Creek, Texas),
