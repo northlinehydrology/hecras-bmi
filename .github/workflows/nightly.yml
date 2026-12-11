@@ -3,10 +3,10 @@
 # locked: test.yml again, every job of it, on uv.lock's dependencies with no push, so a change in GitHub's runners
 #   shows up.
 # latest: the newest release of every dependency the package allows, on the oldest and newest supported Python, so
-#   an upstream release (h5py, numpy, bmipy) that breaks the package shows up before users hit it.
-#
-# Neither runs HEC-RAS: HEC's engine and example models are not in the repository, so the tests that need them skip
-# here as in test.yml (README, Tests).
+#   an upstream release (h5py, numpy, bmipy) that breaks the package shows up before users hit it. It doesn't run
+#   HEC-RAS; locked's hec-ras job does.
+# bmi-tester: CSDMS's BMI conformance tests from the newest commit on bmi-tester's main, past the one pyproject.toml
+#   pins, as an early warning of a change in what the tests ask. Not pinned; a failure here doesn't fail the run.
 
 name: nightly
 
@@ -39,3 +39,25 @@ jobs:
           uv sync --upgrade --no-default-groups --group dev --python "${{ matrix.python }}"
           uv pip list
       - run: uv run --no-sync pytest -q -rs
+
+  bmi-tester:
+    continue-on-error: true
+    runs-on: ubuntu-latest
+    name: bmi-tester main, past the pin
+    env:
+      HECRAS_ENGINE: ${{ github.workspace }}/work/engines/7.0.1
+      HECRAS_BMI_MODELS: ${{ github.workspace }}/tests/data/models
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - uses: actions/cache/restore@v4
+        with:
+          path: work/engines/7.0.1
+          key: hec-ras-7.0.1-linux
+          fail-on-cache-miss: true          # test.yml's hec-ras job fills it
+      - name: The newest bmi-tester on CSDMS's main
+        run: |
+          uv sync --locked --no-default-groups --group dev
+          uv pip install --upgrade "bmi-tester[units] @ git+https://github.com/csdms/bmi-tester"
+          uv run --no-sync python -c "import bmi_tester; print('bmi-tester', bmi_tester.__version__)"
+      - run: for m in baldeagle-1d mixed-stage groundwater; do uv run --no-sync python tools/bmi_conformance.py "$m"; done

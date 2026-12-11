@@ -1,0 +1,1708 @@
+HEC-RAS 7.0.1 June 2026
+Section - Arrays Sizes
+Mixed Flow                                                      
+       1       1       0     325     612       F
+     153     153       0       0       0       0       0       0
+       0       0       0       F       T       0       0       0       0       0       0       0
+       0       0       F       F       0       0       0       F       0       0       F
+       0
+       1       1       0       F       T       F       0     153      30       F       F       F       0
+       0     .01       F     .01      20      .3     .01       T       5       T       F
+Section - Expansion and Contraction Coefficients
+       0       0       1
+Section - Job Control
+       1       1       1       F       F       1
+Section - Junction Information
+Section - Reach Boundaries
+       T       T       1     153        Mixed Reach            F       F
+Section - Encroachment Data
+Section - Observed Water Surface Data
+Section - Roughness Change Factors
+Section - Breach Data
+Section - Storage Area Data
+Section - Storage Area Connection Data
+Section - Pump Station Data
+Section - River Reach Data
+NODE   1Mixed Reach     0.5682        20      20      20       0                           0.429           0.945
+       1       F
+       4
+       0      80       0      70      20      70      20      80
+Section - XS Manning's/Roughness Data
+       1       F       F       0
+       0    .015
+                                       F       F       0      20       F       F       0       0                
+       0       0       F
+       0       F
+      71     .45      50
+NODE   1Mixed Reach     .56442*       20      20      20       0                           0.429            0.94
+       1       F
+       4
+       0    79.8       0    69.8      20    69.8      20    79.8
+Section - XS Manning's/Roughness Data
+       1       F       F       0
+       0    .015
+                                       F       F       0      20       F       F       0       0                
+       0       0       F
+       0       F
+    70.8     .45      50
+NODE   1Mixed Reach     .56064*       20      20      20       0                           0.429           0.934
+       1       F
+       4
+       0    79.6       0    69.6      20    69.6      20    79.6
+Section - XS Manning's/Roughness Data
+       1       F       F       0
+       0    .015
+                                       F       F       0      20       F       F       0       0                
+       0       0       F
+       0       F
+    70.6     .45      50
+NODE   1Mixed Reach     .55686*       20      20      20       0                           0.429           0.928
+       1       F
+       4
+       0    79.4       0    69.4      20    69.4      20    79.4
+Section - XS Manning's/Roughness Data
+       1       F       F       0
+       0    .015
+                                       F       F       0      20       F       F       0       0                
+       0       0       F
+       0       F
+    70.4     .45      50
+NODE   1Mixed Reach     .55308*       20      20      20       0                           0.429           0.923
+       1       F
+       4
+       0    79.2       0    69.2      20    69.2      20    79.2
+Section - XS Manning's/Roughness Data
+       1       F       F       0
+       0    .015
+                                       F       F       0      20       F       F       0       0                
+       0       0       F
+       0       F
+    70.2     .45      50
+NODE   1Mixed Reach     0.5493        20      20      20       0                           0.429           0.917
+       1       F
+       4
+       0      79       0      69      20      69      20      79
+Section - XS Manning's/Roughness Data
+       1       F       F       0
+       0    .015
+                                       F       F       0      20       F       F       0       0                
+       0       0       F
+       0       F
+      70     .45      50
+NODE   1Mixed Reach     .5455*        20      20      20       0                           0.429           0.911
+       1       F
+       4
+       0    78.8       0    68.8      20    68.8      20    78.8
+Section - XS Manning's/Roughness Data
+       1       F       F       0
+       0    .015
+                                       F       F       0      20       F       F       0       0                
+       0       0       F
+       0       F
+    69.8     .45      50
+NODE   1Mixed Reach     .5417*        20      20      20       0                           0.429           0.906
+       1       F
+       4
+       0    78.6       0    68.6      20    68.6      20    78.6
+Section - XS Manning's/Roughness Data
+       1       F       F       0
+       0    .015
+                                       F       F       0      20       F       F       0       0                
+       0       0       F
+       0       F
+    69.6     .45      50
+NODE   1Mixed Reach     .5379*        20      20      20       0                           0.429             0.9
+       1       F
+       4
+       0    78.4       0    68.4      20    68.4      20    78.4
+Section - XS Manning's/Roughness Data
+       1       F       F       0
+       0    .015
+                                       F       F       0      20       F       F       0       0                
+       0       0       F
+       0       F
+    69.4     .45      50
+NODE   1Mixed Reach     .5341*        20      20      20       0                           0.429           0.895
+       1       F
+       4
+       0    78.2       0    68.2      20    68.2      20    78.2
+Section - XS Manning's/Roughness Data
+       1       F       F       0
+       0    .015
+                                       F       F       0      20       F       F       0       0                
+       0       0       F
+       0       F
+    69.2     .45      50
+NODE   1Mixed Reach     0.5303        20      20      20       0                           0.429           0.889
+       1       F
+       4
+       0      78       0      68      20      68      20      78
+Section - XS Manning's/Roughness Data
+       1       F       F       0
+       0    .015
+                                       F       F       0      20       F       F       0       0                
+       0       0       F
+       0       F
+      69     .45      50
+NODE   1Mixed Reach     .52652*       20      20      20       0                           0.429           0.883
+       1       F
+       4
+       0    77.8       0    67.8      20    67.8      20    77.8
+Section - XS Manning's/Roughness Data
+       1       F       F       0
+       0    .015
+                                       F       F       0      20       F       F       0       0                
+       0       0       F
+       0       F
+    68.8     .45      50
+NODE   1Mixed Reach     .52274*       20      20      20       0                           0.429           0.878
+       1       F
+       4
+       0    77.6       0    67.6      20    67.6      20    77.6
+Section - XS Manning's/Roughness Data
+       1       F       F       0
+       0    .015
+                                       F       F       0      20       F       F       0       0                
+       0       0       F
+       0       F
+    68.6     .45      50
+NODE   1Mixed Reach     .51896*       20      20      20       0                           0.429           0.872
+       1       F
+       4
+       0    77.4       0    67.4      20    67.4      20    77.4
+Section - XS Manning's/Roughness Data
+       1       F       F       0
+       0    .015
+                                       F       F       0      20       F       F       0       0                
+       0       0       F
+       0       F
+    68.4     .45      50
+NODE   1Mixed Reach     .51518*       20      20      20       0                           0.429           0.866
+       1       F
+       4
+       0    77.2       0    67.2      20    67.2      20    77.2
+Section - XS Manning's/Roughness Data
+       1       F       F       0
+       0    .015
+                                       F       F       0      20       F       F       0       0                
+       0       0       F
+       0       F
+    68.2     .45      50
+NODE   1Mixed Reach     0.5114        20      20      20       0                           0.429           0.861
+       1       F
+       4
+       0      77       0      67      20      67      20      77
+Section - XS Manning's/Roughness Data
+       1       F       F       0
+       0    .015
+                                       F       F       0      20       F       F       0       0                
+       0       0       F
+       0       F
+      68     .45      50
+NODE   1Mixed Reach     .50762*       20      20      20       0                           0.429           0.855
+       1       F
+       4
+       0    76.8       0    66.8      20    66.8      20    76.8
+Section - XS Manning's/Roughness Data
+       1       F       F       0
+       0    .015
+                                       F       F       0      20       F       F       0       0                
+       0       0       F
+       0       F
+    67.8     .45      50
+NODE   1Mixed Reach     .50384*       20      20      20       0                           0.429            0.85
+       1       F
+       4
+       0    76.6       0    66.6      20    66.6      20    76.6
+Section - XS Manning's/Roughness Data
+       1       F       F       0
+       0    .015
+                                       F       F       0      20       F       F       0       0                
+       0       0       F
+       0       F
+    67.6     .45      50
+NODE   1Mixed Reach     .50006*       20      20      20       0                           0.429           0.844
+       1       F
+       4
+       0    76.4       0    66.4      20    66.4      20    76.4
+Section - XS Manning's/Roughness Data
+       1       F       F       0
+       0    .015
+                                       F       F       0      20       F       F       0       0                
+       0       0       F
+       0       F
+    67.4     .45      50
+NODE   1Mixed Reach     .49628*       20      20      20       0                           0.429           0.838
+       1       F
+       4
+       0    76.2       0    66.2      20    66.2      20    76.2
+Section - XS Manning's/Roughness Data
+       1       F       F       0
+       0    .015
+                                       F       F       0      20       F       F       0       0                
+       0       0       F
+       0       F
+    67.2     .45      50
+NODE   1Mixed Reach     0.4925        20      20      20       0                           0.429           0.833
+       1       F
+       4
+       0      76       0      66      20      66      20      76
+Section - XS Manning's/Roughness Data
+       1       F       F       0
+       0    .015
+                                       F       F       0      20       F       F       0       0                
+       0       0       F
+       0       F
+      67     .45      50
+NODE   1Mixed Reach     .4887*        20      20      20       0                           0.429           0.827
+       1       F
+       4
+       0    75.8       0    65.8      20    65.8      20    75.8
+Section - XS Manning's/Roughness Data
+       1       F       F       0
+       0    .015
+                                       F       F       0      20       F       F       0       0                
+       0       0       F
+       0       F
+    66.8     .45      50
+NODE   1Mixed Reach     .4849*        20      20      20       0                           0.429           0.822
+       1       F
+       4
+       0    75.6       0    65.6      20    65.6      20    75.6
+Section - XS Manning's/Roughness Data
+       1       F       F       0
+       0    .015
+                                       F       F       0      20       F       F       0       0                
+       0       0       F
+       0       F
+    66.6     .45      50
+NODE   1Mixed Reach     .4811*        20      20      20       0                           0.429           0.816
+       1       F
+       4
+       0    75.4       0    65.4      20    65.4      20    75.4
+Section - XS Manning's/Roughness Data
+       1       F       F       0
+       0    .015
+                                       F       F       0      20       F       F       0       0                
+       0       0       F
+       0       F
+    66.4     .45      50
+NODE   1Mixed Reach     .4773*        20      20      20       0                           0.429            0.81
+       1       F
+       4
+       0    75.2       0    65.2      20    65.2      20    75.2
+Section - XS Manning's/Roughness Data
+       1       F       F       0
+       0    .015
+                                       F       F       0      20       F       F       0       0                
+       0       0       F
+       0       F
+    66.2     .45      50
+NODE   1Mixed Reach     0.4735        20      20      20       0                           0.429           0.805
+       1       F
+       4
+       0      75       0      65      20      65      20      75
+Section - XS Manning's/Roughness Data
+       1       F       F       0
+       0    .015
+                                       F       F       0      20       F       F       0       0                
+       0       0       F
+       0       F
+      66     .45      50
+NODE   1Mixed Reach     .46972*       20      20      20       0                           0.429           0.799
+       1       F
+       4
+       0  74.992       0  64.992      20  64.992      20  74.992
+Section - XS Manning's/Roughness Data
+       1       F       F       0
+       0    .015
+                                       F       F       0      20       F       F       0       0                
+       0       0       F
+       0       F
+  65.992     .45      50
+NODE   1Mixed Reach     .46594*       20      20      20       0                           0.429           0.793
+       1       F
+       4
+       0  74.984       0  64.984      20  64.984      20  74.984
+Section - XS Manning's/Roughness Data
+       1       F       F       0
+       0    .015
+                                       F       F       0      20       F       F       0       0                
+       0       0       F
+       0       F
+  65.984     .45      50
+NODE   1Mixed Reach     .46216*       20      20      20       0                           0.429           0.788
+       1       F
+       4
+       0  74.976       0  64.976      20  64.976      20  74.976
+Section - XS Manning's/Roughness Data
+       1       F       F       0
+       0    .015
+                                       F       F       0      20       F       F       0       0                
+       0       0       F
+       0       F
+  65.976     .45      50
+NODE   1Mixed Reach     .45838*       20      20      20       0                           0.429           0.782
+       1       F
+       4
+       0  74.968       0  64.968      20  64.968      20  74.968
+Section - XS Manning's/Roughness Data
+       1       F       F       0
+       0    .015
+                                       F       F       0      20       F       F       0       0                
+       0       0       F
+       0       F
+  65.968     .45      50
+NODE   1Mixed Reach     0.4546        20      20      20       0                           0.429           0.777
+       1       F
+       4
+       0   74.96       0   64.96      20   64.96      20   74.96
+Section - XS Manning's/Roughness Data
+       1       F       F       0
+       0    .015
+                                       F       F       0      20       F       F       0       0                
+       0       0       F
+       0       F
+   65.96     .45      50
+NODE   1Mixed Reach     .45081*       20      20      20       0                           0.429           0.771
+       1       F
+       4
+       0  74.952       0  64.952      20  64.952      20  74.952
+Section - XS Manning's/Roughness Data
+       1       F       F       0
+       0    .015
+                                       F       F       0      20       F       F       0       0                
+       0       0       F
+       0       F
+  65.952     .45      50
+NODE   1Mixed Reach     .44702*       20      20      20       0                           0.429           0.765
+       1       F
+       4
+       0  74.944       0  64.944      20  64.944      20  74.944
+Section - XS Manning's/Roughness Data
+       1       F       F       0
+       0    .015
+                                       F       F       0      20       F       F       0       0                
+       0       0       F
+       0       F
+  65.944     .45      50
+NODE   1Mixed Reach     .44323*       20      20      20       0                           0.429            0.76
+       1       F
+       4
+       0  74.936       0  64.936      20  64.936      20  74.936
+Section - XS Manning's/Roughness Data
+       1       F       F       0
+       0    .015
+                                       F       F       0      20       F       F       0       0                
+       0       0       F
+       0       F
+  65.936     .45      50
+NODE   1Mixed Reach     .43944*       20      20      20       0                           0.429           0.754
+       1       F
+       4
+       0  74.928       0  64.928      20  64.928      20  74.928
+Section - XS Manning's/Roughness Data
+       1       F       F       0
+       0    .015
+                                       F       F       0      20       F       F       0       0                
+       0       0       F
+       0       F
+  65.928     .45      50
+NODE   1Mixed Reach     .43565*       20      20      20       0                           0.429           0.748
+       1       F
+       4
+       0   74.92       0   64.92      20   64.92      20   74.92
+Section - XS Manning's/Roughness Data
+       1       F       F       0
+       0    .015
+                                       F       F       0      20       F       F       0       0                
+       0       0       F
+       0       F
+   65.92     .45      50
+NODE   1Mixed Reach     .43186*       20      20      20       0                           0.429           0.743
+       1       F
+       4
+       0  74.912       0  64.912      20  64.912      20  74.912
+Section - XS Manning's/Roughness Data
+       1       F       F       0
+       0    .015
+                                       F       F       0      20       F       F       0       0                
+       0       0       F
+       0       F
+  65.912     .45      50
+NODE   1Mixed Reach     .42807*       20      20      20       0                           0.429           0.737
+       1       F
+       4
+       0  74.904       0  64.904      20  64.904      20  74.904
+Section - XS Manning's/Roughness Data
+       1       F       F       0
+       0    .015
+                                       F       F       0      20       F       F       0       0                
+       0       0       F
+       0       F
+  65.904     .45      50
+NODE   1Mixed Reach     .42428*       20      20      20       0                           0.429           0.732
+       1       F
+       4
+       0  74.896       0  64.896      20  64.896      20  74.896
+Section - XS Manning's/Roughness Data
+       1       F       F       0
+       0    .015
+                                       F       F       0      20       F       F       0       0                
+       0       0       F
+       0       F
+  65.896     .45      50
+NODE   1Mixed Reach     .42049*       20      20      20       0                           0.429           0.726
+       1       F
+       4
+       0  74.888       0  64.888      20  64.888      20  74.888
+Section - XS Manning's/Roughness Data
+       1       F       F       0
+       0    .015
+                                       F       F       0      20       F       F       0       0                
+       0       0       F
+       0       F
+  65.888     .45      50
+NODE   1Mixed Reach     0.4167        20      20      20       0                           0.429            0.72
+       1       F
+       4
+       0   74.88       0   64.88      20   64.88      20   74.88
+Section - XS Manning's/Roughness Data
+       1       F       F       0
+       0    .015
+                                       F       F       0      20       F       F       0       0                
+       0       0       F
+       0       F
+   65.88     .45      50
+NODE   1Mixed Reach     .41291*       20      20      20       0                           0.429           0.715
+       1       F
+       4
+       0  74.872       0  64.872      20  64.872      20  74.872
+Section - XS Manning's/Roughness Data
+       1       F       F       0
+       0    .015
+                                       F       F       0      20       F       F       0       0                
+       0       0       F
+       0       F
+  65.872     .45      50
+NODE   1Mixed Reach     .40912*       20      20      20       0                           0.429           0.709
+       1       F
+       4
+       0  74.864       0  64.864      20  64.864      20  74.864
+Section - XS Manning's/Roughness Data
+       1       F       F       0
+       0    .015
+                                       F       F       0      20       F       F       0       0                
+       0       0       F
+       0       F
+  65.864     .45      50
+NODE   1Mixed Reach     .40533*       20      20      20       0                           0.429           0.703
+       1       F
+       4
+       0  74.856       0  64.856      20  64.856      20  74.856
+Section - XS Manning's/Roughness Data
+       1       F       F       0
+       0    .015
+                                       F       F       0      20       F       F       0       0                
+       0       0       F
+       0       F
+  65.856     .45      50
+NODE   1Mixed Reach     .40154*       20      20      20       0                           0.429           0.698
+       1       F
+       4
+       0  74.848       0  64.848      20  64.848      20  74.848
+Section - XS Manning's/Roughness Data
+       1       F       F       0
+       0    .015
+                                       F       F       0      20       F       F       0       0                
+       0       0       F
+       0       F
+  65.848     .45      50
+NODE   1Mixed Reach     .39775*       20      20      20       0                           0.429           0.692
+       1       F
+       4
+       0   74.84       0   64.84      20   64.84      20   74.84
+Section - XS Manning's/Roughness Data
+       1       F       F       0
+       0    .015
+                                       F       F       0      20       F       F       0       0                
+       0       0       F
+       0       F
+   65.84     .45      50
+NODE   1Mixed Reach     .39396*       20      20      20       0                           0.429           0.687
+       1       F
+       4
+       0  74.832       0  64.832      20  64.832      20  74.832
+Section - XS Manning's/Roughness Data
+       1       F       F       0
+       0    .015
+                                       F       F       0      20       F       F       0       0                
+       0       0       F
+       0       F
+  65.832     .45      50
+NODE   1Mixed Reach     .39017*       20      20      20       0                           0.429           0.681
+       1       F
+       4
+       0  74.824       0  64.824      20  64.824      20  74.824
+Section - XS Manning's/Roughness Data
+       1       F       F       0
+       0    .015
+                                       F       F       0      20       F       F       0       0                
+       0       0       F
+       0       F
+  65.824     .45      50
+NODE   1Mixed Reach     .38638*       20      20      20       0                           0.429           0.675
+       1       F
+       4
+       0  74.816       0  64.816      20  64.816      20  74.816
+Section - XS Manning's/Roughness Data
+       1       F       F       0
+       0    .015
+                                       F       F       0      20       F       F       0       0                
+       0       0       F
+       0       F
+  65.816     .45      50
+NODE   1Mixed Reach     .38259*       20      20      20       0                           0.429            0.67
+       1       F
+       4
+       0  74.808       0  64.808      20  64.808      20  74.808
+Section - XS Manning's/Roughness Data
+       1       F       F       0
+       0    .015
+                                       F       F       0      20       F       F       0       0                
+       0       0       F
+       0       F
+  65.808     .45      50
+NODE   1Mixed Reach     0.3788        20      20      20       0                           0.429           0.664
+       1       F
+       4
+       0    74.8       0    64.8      20    64.8      20    74.8
+Section - XS Manning's/Roughness Data
+       1       F       F       0
+       0    .015
+                                       F       F       0      20       F       F       0       0                
+       0       0       F
+       0       F
+    65.8     .45      50
+NODE   1Mixed Reach     .37501*       20      20      20       0                           0.429           0.658
+       1       F
+       4
+       0  74.792       0  64.792      20  64.792      20  74.792
+Section - XS Manning's/Roughness Data
+       1       F       F       0
+       0    .015
+                                       F       F       0      20       F       F       0       0                
+       0       0       F
+       0       F
+  65.792     .45      50
+NODE   1Mixed Reach     .37122*       20      20      20       0                           0.429           0.653
+       1       F
+       4
+       0  74.784       0  64.784      20  64.784      20  74.784
+Section - XS Manning's/Roughness Data
+       1       F       F       0
+       0    .015
+                                       F       F       0      20       F       F       0       0                
+       0       0       F
+       0       F
+  65.784     .45      50
+NODE   1Mixed Reach     .36743*       20      20      20       0                           0.429           0.647
+       1       F
+       4
+       0  74.776       0  64.776      20  64.776      20  74.776
+Section - XS Manning's/Roughness Data
+       1       F       F       0
+       0    .015
+                                       F       F       0      20       F       F       0       0                
+       0       0       F
+       0       F
+  65.776     .45      50
+NODE   1Mixed Reach     .36364*       20      20      20       0                           0.429           0.642
+       1       F
+       4
+       0  74.768       0  64.768      20  64.768      20  74.768
+Section - XS Manning's/Roughness Data
+       1       F       F       0
+       0    .015
+                                       F       F       0      20       F       F       0       0                
+       0       0       F
+       0       F
+  65.768     .45      50
+NODE   1Mixed Reach     .35985*       20      20      20       0                           0.429           0.636
+       1       F
+       4
+       0   74.76       0   64.76      20   64.76      20   74.76
+Section - XS Manning's/Roughness Data
+       1       F       F       0
+       0    .015
+                                       F       F       0      20       F       F       0       0                
+       0       0       F
+       0       F
+   65.76     .45      50
+NODE   1Mixed Reach     .35606*       20      20      20       0                           0.429            0.63
+       1       F
+       4
+       0  74.752       0  64.752      20  64.752      20  74.752
+Section - XS Manning's/Roughness Data
+       1       F       F       0
+       0    .015
+                                       F       F       0      20       F       F       0       0                
+       0       0       F
+       0       F
+  65.752     .45      50
+NODE   1Mixed Reach     .35227*       20      20      20       0                           0.429           0.625
+       1       F
+       4
+       0  74.744       0  64.744      20  64.744      20  74.744
+Section - XS Manning's/Roughness Data
+       1       F       F       0
+       0    .015
+                                       F       F       0      20       F       F       0       0                
+       0       0       F
+       0       F
+  65.744     .45      50
+NODE   1Mixed Reach     .34848*       20      20      20       0                           0.429           0.619
+       1       F
+       4
+       0  74.736       0  64.736      20  64.736      20  74.736
+Section - XS Manning's/Roughness Data
+       1       F       F       0
+       0    .015
+                                       F       F       0      20       F       F       0       0                
+       0       0       F
+       0       F
+  65.736     .45      50
+NODE   1Mixed Reach     .34469*       20      20      20       0                           0.429           0.613
+       1       F
+       4
+       0  74.728       0  64.728      20  64.728      20  74.728
+Section - XS Manning's/Roughness Data
+       1       F       F       0
+       0    .015
+                                       F       F       0      20       F       F       0       0                
+       0       0       F
+       0       F
+  65.728     .45      50
+NODE   1Mixed Reach     0.3409        20      20      20       0                           0.429           0.608
+       1       F
+       4
+       0   74.72       0   64.72      20   64.72      20   74.72
+Section - XS Manning's/Roughness Data
+       1       F       F       0
+       0    .015
+                                       F       F       0      20       F       F       0       0                
+       0       0       F
+       0       F
+   65.72     .45      50
+NODE   1Mixed Reach     .33711*       20      20      20       0                           0.429           0.602
+       1       F
+       4
+       0   74.72       0   64.72      20   64.72      20   74.72
+Section - XS Manning's/Roughness Data
+       1       F       F       0
+       0    .015
+                                       F       F       0      20       F       F       0       0                
+       0       0       F
+       0       F
+   65.72     .45      50
+NODE   1Mixed Reach     .33332*       20      20      20       0                           0.429           0.597
+       1       F
+       4
+       0   74.72       0   64.72      20   64.72      20   74.72
+Section - XS Manning's/Roughness Data
+       1       F       F       0
+       0    .015
+                                       F       F       0      20       F       F       0       0                
+       0       0       F
+       0       F
+   65.72     .45      50
+NODE   1Mixed Reach     .32953*       20      20      20       0                           0.429           0.591
+       1       F
+       4
+       0   74.72       0   64.72      20   64.72      20   74.72
+Section - XS Manning's/Roughness Data
+       1       F       F       0
+       0    .015
+                                       F       F       0      20       F       F       0       0                
+       0       0       F
+       0       F
+   65.72     .45      50
+NODE   1Mixed Reach     .32574*       20      20      20       0                           0.429           0.585
+       1       F
+       4
+       0   74.72       0   64.72      20   64.72      20   74.72
+Section - XS Manning's/Roughness Data
+       1       F       F       0
+       0    .015
+                                       F       F       0      20       F       F       0       0                
+       0       0       F
+       0       F
+   65.72     .45      50
+NODE   1Mixed Reach     .32195*       20      20      20       0                           0.429            0.58
+       1       F
+       4
+       0   74.72       0   64.72      20   64.72      20   74.72
+Section - XS Manning's/Roughness Data
+       1       F       F       0
+       0    .015
+                                       F       F       0      20       F       F       0       0                
+       0       0       F
+       0       F
+   65.72     .45      50
+NODE   1Mixed Reach     .31816*       20      20      20       0                           0.429           0.574
+       1       F
+       4
+       0   74.72       0   64.72      20   64.72      20   74.72
+Section - XS Manning's/Roughness Data
+       1       F       F       0
+       0    .015
+                                       F       F       0      20       F       F       0       0                
+       0       0       F
+       0       F
+   65.72     .45      50
+NODE   1Mixed Reach     .31437*       20      20      20       0                           0.429           0.568
+       1       F
+       4
+       0   74.72       0   64.72      20   64.72      20   74.72
+Section - XS Manning's/Roughness Data
+       1       F       F       0
+       0    .015
+                                       F       F       0      20       F       F       0       0                
+       0       0       F
+       0       F
+   65.72     .45      50
+NODE   1Mixed Reach     .31058*       20      20      20       0                           0.429           0.563
+       1       F
+       4
+       0   74.72       0   64.72      20   64.72      20   74.72
+Section - XS Manning's/Roughness Data
+       1       F       F       0
+       0    .015
+                                       F       F       0      20       F       F       0       0                
+       0       0       F
+       0       F
+   65.72     .45      50
+NODE   1Mixed Reach     .30679*       20      20      20       0                           0.429           0.557
+       1       F
+       4
+       0   74.72       0   64.72      20   64.72      20   74.72
+Section - XS Manning's/Roughness Data
+       1       F       F       0
+       0    .015
+                                       F       F       0      20       F       F       0       0                
+       0       0       F
+       0       F
+   65.72     .45      50
+NODE   1Mixed Reach     0.3030        20      20      20       0                           0.429           0.552
+       1       F
+       4
+       0   74.72       0   64.72      20   64.72      20   74.72
+Section - XS Manning's/Roughness Data
+       1       F       F       0
+       0    .015
+                                       F       F       0      20       F       F       0       0                
+       0       0       F
+       0       F
+   65.72     .45      50
+NODE   1Mixed Reach     .29921*       20      20      20       0                           0.429           0.546
+       1       F
+       4
+       0  74.704       0  64.704      20  64.704      20  74.704
+Section - XS Manning's/Roughness Data
+       1       F       F       0
+       0    .015
+                                       F       F       0      20       F       F       0       0                
+       0       0       F
+       0       F
+  65.704     .45      50
+NODE   1Mixed Reach     .29542*       20      20      20       0                           0.429            0.54
+       1       F
+       4
+       0  74.688       0  64.688      20  64.688      20  74.688
+Section - XS Manning's/Roughness Data
+       1       F       F       0
+       0    .015
+                                       F       F       0      20       F       F       0       0                
+       0       0       F
+       0       F
+  65.688     .45      50
+NODE   1Mixed Reach     .29163*       20      20      20       0                           0.429           0.535
+       1       F
+       4
+       0  74.672       0  64.672      20  64.672      20  74.672
+Section - XS Manning's/Roughness Data
+       1       F       F       0
+       0    .015
+                                       F       F       0      20       F       F       0       0                
+       0       0       F
+       0       F
+  65.672     .45      50
+NODE   1Mixed Reach     .28784*       20      20      20       0                           0.429           0.529
+       1       F
+       4
+       0  74.656       0  64.656      20  64.656      20  74.656
+Section - XS Manning's/Roughness Data
+       1       F       F       0
+       0    .015
+                                       F       F       0      20       F       F       0       0                
+       0       0       F
+       0       F
+  65.656     .45      50
+NODE   1Mixed Reach     .28405*       20      20      20       0                           0.429           0.524
+       1       F
+       4
+       0   74.64       0   64.64      20   64.64      20   74.64
+Section - XS Manning's/Roughness Data
+       1       F       F       0
+       0    .015
+                                       F       F       0      20       F       F       0       0                
+       0       0       F
+       0       F
+   65.64     .45      50
+NODE   1Mixed Reach     .28026*       20      20      20       0                           0.429           0.518
+       1       F
+       4
+       0  74.624       0  64.624      20  64.624      20  74.624
+Section - XS Manning's/Roughness Data
+       1       F       F       0
+       0    .015
+                                       F       F       0      20       F       F       0       0                
+       0       0       F
+       0       F
+  65.624     .45      50
+NODE   1Mixed Reach     .27647*       20      20      20       0                           0.429           0.512
+       1       F
+       4
+       0  74.608       0  64.608      20  64.608      20  74.608
+Section - XS Manning's/Roughness Data
+       1       F       F       0
+       0    .015
+                                       F       F       0      20       F       F       0       0                
+       0       0       F
+       0       F
+  65.608     .45      50
+NODE   1Mixed Reach     .27268*       20      20      20       0                           0.429           0.507
+       1       F
+       4
+       0  74.592       0  64.592      20  64.592      20  74.592
+Section - XS Manning's/Roughness Data
+       1       F       F       0
+       0    .015
+                                       F       F       0      20       F       F       0       0                
+       0       0       F
+       0       F
+  65.592     .45      50
+NODE   1Mixed Reach     .26889*       20      20      20       0                           0.429           0.501
+       1       F
+       4
+       0  74.576       0  64.576      20  64.576      20  74.576
+Section - XS Manning's/Roughness Data
+       1       F       F       0
+       0    .015
+                                       F       F       0      20       F       F       0       0                
+       0       0       F
+       0       F
+  65.576     .45      50
+NODE   1Mixed Reach     0.2651        20      20      20       0                           0.429           0.495
+       1       F
+       4
+       0   74.56       0   64.56      20   64.56      20   74.56
+Section - XS Manning's/Roughness Data
+       1       F       F       0
+       0    .015
+                                       F       F       0      20       F       F       0       0                
+       0       0       F
+       0       F
+   65.56     .45      50
+NODE   1Mixed Reach     .26132*       20      20      20       0                           0.429            0.49
+       1       F
+       4
+       0  74.552       0  64.552      20  64.552      20  74.552
+Section - XS Manning's/Roughness Data
+       1       F       F       0
+       0    .015
+                                       F       F       0      20       F       F       0       0                
+       0       0       F
+       0       F
+  65.552     .45      50
+NODE   1Mixed Reach     .25754*       20      20      20       0                           0.429           0.484
+       1       F
+       4
+       0  74.544       0  64.544      20  64.544      20  74.544
+Section - XS Manning's/Roughness Data
+       1       F       F       0
+       0    .015
+                                       F       F       0      20       F       F       0       0                
+       0       0       F
+       0       F
+  65.544     .45      50
+NODE   1Mixed Reach     .25376*       20      20      20       0                           0.429           0.479
+       1       F
+       4
+       0  74.536       0  64.536      20  64.536      20  74.536
+Section - XS Manning's/Roughness Data
+       1       F       F       0
+       0    .015
+                                       F       F       0      20       F       F       0       0                
+       0       0       F
+       0       F
+  65.536     .45      50
+NODE   1Mixed Reach     .24998*       20      20      20       0                           0.429           0.473
+       1       F
+       4
+       0  74.528       0  64.528      20  64.528      20  74.528
+Section - XS Manning's/Roughness Data
+       1       F       F       0
+       0    .015
+                                       F       F       0      20       F       F       0       0                
+       0       0       F
+       0       F
+  65.528     .45      50
+NODE   1Mixed Reach     .2462*        20      20      20       0                           0.429           0.467
+       1       F
+       4
+       0   74.52       0   64.52      20   64.52      20   74.52
+Section - XS Manning's/Roughness Data
+       1       F       F       0
+       0    .015
+                                       F       F       0      20       F       F       0       0                
+       0       0       F
+       0       F
+   65.52     .45      50
+NODE   1Mixed Reach     .24242*       20      20      20       0                           0.429           0.462
+       1       F
+       4
+       0  74.512       0  64.512      20  64.512      20  74.512
+Section - XS Manning's/Roughness Data
+       1       F       F       0
+       0    .015
+                                       F       F       0      20       F       F       0       0                
+       0       0       F
+       0       F
+  65.512     .45      50
+NODE   1Mixed Reach     .23864*       20      20      20       0                           0.429           0.456
+       1       F
+       4
+       0  74.504       0  64.504      20  64.504      20  74.504
+Section - XS Manning's/Roughness Data
+       1       F       F       0
+       0    .015
+                                       F       F       0      20       F       F       0       0                
+       0       0       F
+       0       F
+  65.504     .45      50
+NODE   1Mixed Reach     .23486*       20      20      20       0                           0.429            0.45
+       1       F
+       4
+       0  74.496       0  64.496      20  64.496      20  74.496
+Section - XS Manning's/Roughness Data
+       1       F       F       0
+       0    .015
+                                       F       F       0      20       F       F       0       0                
+       0       0       F
+       0       F
+  65.496     .45      50
+NODE   1Mixed Reach     .23108*       20      20      20       0                           0.429           0.445
+       1       F
+       4
+       0  74.488       0  64.488      20  64.488      20  74.488
+Section - XS Manning's/Roughness Data
+       1       F       F       0
+       0    .015
+                                       F       F       0      20       F       F       0       0                
+       0       0       F
+       0       F
+  65.488     .45      50
+NODE   1Mixed Reach     0.2273        20      20      20       0                           0.429           0.439
+       1       F
+       4
+       0   74.48       0   64.48      20   64.48      20   74.48
+Section - XS Manning's/Roughness Data
+       1       F       F       0
+       0    .015
+                                       F       F       0      20       F       F       0       0                
+       0       0       F
+       0       F
+   65.48     .45      50
+NODE   1Mixed Reach     .22291*       20      20      20       0                           0.429           0.434
+       1       F
+       4
+       0  74.472       0  64.472      20  64.472      20  74.472
+Section - XS Manning's/Roughness Data
+       1       F       F       0
+       0    .015
+                                       F       F       0      20       F       F       0       0                
+       0       0       F
+       0       F
+  65.472     .45      50
+NODE   1Mixed Reach     .21852*       20      20      20       0                           0.429           0.428
+       1       F
+       4
+       0  74.464       0  64.464      20  64.464      20  74.464
+Section - XS Manning's/Roughness Data
+       1       F       F       0
+       0    .015
+                                       F       F       0      20       F       F       0       0                
+       0       0       F
+       0       F
+  65.464     .45      50
+NODE   1Mixed Reach     .21413*       20      20      20       0                           0.429           0.422
+       1       F
+       4
+       0  74.456       0  64.456      20  64.456      20  74.456
+Section - XS Manning's/Roughness Data
+       1       F       F       0
+       0    .015
+                                       F       F       0      20       F       F       0       0                
+       0       0       F
+       0       F
+  65.456     .45      50
+NODE   1Mixed Reach     .20974*       20      20      20       0                           0.429           0.417
+       1       F
+       4
+       0  74.448       0  64.448      20  64.448      20  74.448
+Section - XS Manning's/Roughness Data
+       1       F       F       0
+       0    .015
+                                       F       F       0      20       F       F       0       0                
+       0       0       F
+       0       F
+  65.448     .45      50
+NODE   1Mixed Reach     .20535*       20      20      20       0                           0.429           0.411
+       1       F
+       4
+       0   74.44       0   64.44      20   64.44      20   74.44
+Section - XS Manning's/Roughness Data
+       1       F       F       0
+       0    .015
+                                       F       F       0      20       F       F       0       0                
+       0       0       F
+       0       F
+   65.44     .45      50
+NODE   1Mixed Reach     .20096*       20      20      20       0                           0.429           0.405
+       1       F
+       4
+       0  74.432       0  64.432      20  64.432      20  74.432
+Section - XS Manning's/Roughness Data
+       1       F       F       0
+       0    .015
+                                       F       F       0      20       F       F       0       0                
+       0       0       F
+       0       F
+  65.432     .45      50
+NODE   1Mixed Reach     .19657*       20      20      20       0                           0.429             0.4
+       1       F
+       4
+       0  74.424       0  64.424      20  64.424      20  74.424
+Section - XS Manning's/Roughness Data
+       1       F       F       0
+       0    .015
+                                       F       F       0      20       F       F       0       0                
+       0       0       F
+       0       F
+  65.424     .45      50
+NODE   1Mixed Reach     .19218        10      10      10       0                           0.429           0.394
+       1       F
+       4
+       0  74.416       0  64.416      20  64.416      20  74.416
+Section - XS Manning's/Roughness Data
+       1       F       F       0
+       0    .015
+                                       F       F       0      20       F       F       0       0                
+       0       0       F
+       0       F
+  65.416     .45      50
+NODE   1Mixed Reach     .189985*      10      10      10       0                           0.429           0.391
+       1       F
+       4
+       0   74.41       0   64.41      20   64.41      20   74.41
+Section - XS Manning's/Roughness Data
+       1       F       F       0
+       0    .015
+                                       F       F       0      20       F       F       0       0                
+       0       0       F
+       0       F
+   65.41     .45      50
+NODE   1Mixed Reach     .18779        10      10      10       0                           0.429           0.389
+       1       F
+       4
+       0  74.408       0  64.408      20  64.408      20  74.408
+Section - XS Manning's/Roughness Data
+       1       F       F       0
+       0    .015
+                                       F       F       0      20       F       F       0       0                
+       0       0       F
+       0       F
+  65.408     .45      50
+NODE   1Mixed Reach     .185595*      10      10      10       0                           0.429           0.386
+       1       F
+       4
+       0    74.4       0    64.4      20    64.4      20    74.4
+Section - XS Manning's/Roughness Data
+       1       F       F       0
+       0    .015
+                                       F       F       0      20       F       F       0       0                
+       0       0       F
+       0       F
+    65.4     .45      50
+NODE   1Mixed Reach     0.1834        20      20      20       0                           0.429           0.383
+       1       F
+       4
+       0    74.4       0    64.4      20    64.4      20    74.4
+Section - XS Manning's/Roughness Data
+       1       F       F       0
+       0    .015
+                                       F       F       0      20       F       F       0       0                
+       0       0       F
+       0       F
+    65.4     .45      50
+NODE   1Mixed Reach     .18021*       20      20      20       0                           0.429           0.377
+       1       F
+       4
+       0   74.26       0   64.26      20   64.26      20   74.26
+Section - XS Manning's/Roughness Data
+       1       F       F       0
+       0    .015
+                                       F       F       0      20       F       F       0       0                
+       0       0       F
+       0       F
+   65.26     .45      50
+NODE   1Mixed Reach     .17702*       20      20      20       0                           0.429           0.372
+       1       F
+       4
+       0   74.11       0   64.11      20   64.11      20   74.11
+Section - XS Manning's/Roughness Data
+       1       F       F       0
+       0    .015
+                                       F       F       0      20       F       F       0       0                
+       0       0       F
+       0       F
+   65.11     .45      50
+NODE   1Mixed Reach     .17383*       20      20      20       0                           0.429           0.366
+       1       F
+       4
+       0   73.97       0   63.97      20   63.97      20   73.97
+Section - XS Manning's/Roughness Data
+       1       F       F       0
+       0    .015
+                                       F       F       0      20       F       F       0       0                
+       0       0       F
+       0       F
+   64.97     .45      50
+NODE   1Mixed Reach     .17064*       20      20      20       0                           0.429            0.36
+       1       F
+       4
+       0   73.83       0   63.83      20   63.83      20   73.83
+Section - XS Manning's/Roughness Data
+       1       F       F       0
+       0    .015
+                                       F       F       0      20       F       F       0       0                
+       0       0       F
+       0       F
+   64.83     .45      50
+NODE   1Mixed Reach     .16745*       20      20      20       0                           0.429           0.355
+       1       F
+       4
+       0   73.68       0   63.69      20   63.69      20   73.68
+Section - XS Manning's/Roughness Data
+       1       F       F       0
+       0    .015
+                                       F       F       0      20       F       F       0       0                
+       0       0       F
+       0       F
+   64.69     .45      50
+NODE   1Mixed Reach     .16426*       20      20      20       0                           0.429           0.349
+       1       F
+       4
+       0   73.54       0   63.54      20   63.54      20   73.54
+Section - XS Manning's/Roughness Data
+       1       F       F       0
+       0    .015
+                                       F       F       0      20       F       F       0       0                
+       0       0       F
+       0       F
+   64.54     .45      50
+NODE   1Mixed Reach     .16107*       20      20      20       0                           0.429           0.344
+       1       F
+       4
+       0    73.4       0    63.4      20    63.4      20    73.4
+Section - XS Manning's/Roughness Data
+       1       F       F       0
+       0    .015
+                                       F       F       0      20       F       F       0       0                
+       0       0       F
+       0       F
+    64.4     .45      50
+NODE   1Mixed Reach     .15788        20      20      20       0                           0.429           0.338
+       1       F
+       4
+       0   73.26       0   63.26      20   63.26      20   73.26
+Section - XS Manning's/Roughness Data
+       1       F       F       0
+       0    .015
+                                       F       F       0      20       F       F       0       0                
+       0       0       F
+       0       F
+64.25999     .45      50
+NODE   1Mixed Reach     .15469        20      20      20       0                           0.429           0.332
+       1       F
+       4
+       0   73.11       0   63.11      20   63.11      20   73.11
+Section - XS Manning's/Roughness Data
+       1       F       F       0
+       0    .015
+                                       F       F       0      20       F       F       0       0                
+       0       0       F
+       0       F
+   64.11     .45      50
+NODE   1Mixed Reach     0.1515        20      20      20       0                           0.429           0.327
+       1       F
+       4
+       0   72.97       0   62.97      20   62.97      20   72.97
+Section - XS Manning's/Roughness Data
+       1       F       F       0
+       0    .015
+                                       F       F       0      20       F       F       0       0                
+       0       0       F
+       0       F
+   63.97     .45      50
+NODE   1Mixed Reach     .14771*       20      20      20       0                           0.429           0.321
+       1       F
+       4
+       0   72.83       0   62.83      20   62.83      20   72.83
+Section - XS Manning's/Roughness Data
+       1       F       F       0
+       0    .015
+                                       F       F       0      20       F       F       0       0                
+       0       0       F
+       0       F
+   63.83     .45      50
+NODE   1Mixed Reach     .14392*       20      20      20       0                           0.429           0.315
+       1       F
+       4
+       0   72.68       0   62.68      20   62.68      20   72.68
+Section - XS Manning's/Roughness Data
+       1       F       F       0
+       0    .015
+                                       F       F       0      20       F       F       0       0                
+       0       0       F
+       0       F
+   63.68     .45      50
+NODE   1Mixed Reach     .14013*       20      20      20       0                           0.429            0.31
+       1       F
+       4
+       0   72.54       0   62.54      20   62.54      20   72.54
+Section - XS Manning's/Roughness Data
+       1       F       F       0
+       0    .015
+                                       F       F       0      20       F       F       0       0                
+       0       0       F
+       0       F
+   63.54     .45      50
+NODE   1Mixed Reach     .13634*       20      20      20       0                           0.429           0.304
+       1       F
+       4
+       0   72.39       0   62.39      20   62.39      20   72.39
+Section - XS Manning's/Roughness Data
+       1       F       F       0
+       0    .015
+                                       F       F       0      20       F       F       0       0                
+       0       0       F
+       0       F
+   63.39     .45      50
+NODE   1Mixed Reach     .13255*       20      20      20       0                           0.429           0.299
+       1       F
+       4
+       0   72.25       0   62.25      20   62.25      20   72.25
+Section - XS Manning's/Roughness Data
+       1       F       F       0
+       0    .015
+                                       F       F       0      20       F       F       0       0                
+       0       0       F
+       0       F
+   63.25     .45      50
+NODE   1Mixed Reach     .12876*       20      20      20       0                           0.429           0.293
+       1       F
+       4
+       0   72.11       0   62.11      20   62.11      20   72.11
+Section - XS Manning's/Roughness Data
+       1       F       F       0
+       0    .015
+                                       F       F       0      20       F       F       0       0                
+       0       0       F
+       0       F
+   63.11     .45      50
+NODE   1Mixed Reach     .12497*       20      20      20       0                           0.429           0.287
+       1       F
+       4
+       0   71.96       0   61.96      20   61.96      20   71.96
+Section - XS Manning's/Roughness Data
+       1       F       F       0
+       0    .015
+                                       F       F       0      20       F       F       0       0                
+       0       0       F
+       0       F
+   62.96     .45      50
+NODE   1Mixed Reach     .12118*       20      20      20       0                           0.429           0.282
+       1       F
+       4
+       0   71.82       0   61.82      20   61.82      20   71.82
+Section - XS Manning's/Roughness Data
+       1       F       F       0
+       0    .015
+                                       F       F       0      20       F       F       0       0                
+       0       0       F
+       0       F
+   62.82     .45      50
+NODE   1Mixed Reach     .11739*       20      20      20       0                           0.429           0.276
+       1       F
+       4
+       0   71.67       0   61.67      20   61.67      20   71.67
+Section - XS Manning's/Roughness Data
+       1       F       F       0
+       0    .015
+                                       F       F       0      20       F       F       0       0                
+       0       0       F
+       0       F
+   62.67     .45      50
+NODE   1Mixed Reach     0.1136        20      20      20       0                           0.429            0.27
+       1       F
+       4
+       0   71.53       0   61.53      20   61.53      20   71.53
+Section - XS Manning's/Roughness Data
+       1       F       F       0
+       0    .015
+                                       F       F       0      20       F       F       0       0                
+       0       0       F
+       0       F
+   62.53     .45      50
+NODE   1Mixed Reach     .109816*      20      20      20       0                           0.429           0.265
+       1       F
+       4
+       0   71.39       0   61.39      20   61.39      20   71.39
+Section - XS Manning's/Roughness Data
+       1       F       F       0
+       0    .015
+                                       F       F       0      20       F       F       0       0                
+       0       0       F
+       0       F
+   62.39     .45      50
+NODE   1Mixed Reach     .106032*      20      20      20       0                           0.429           0.259
+       1       F
+       4
+       0   71.24       0   61.24      20   61.24      20   71.24
+Section - XS Manning's/Roughness Data
+       1       F       F       0
+       0    .015
+                                       F       F       0      20       F       F       0       0                
+       0       0       F
+       0       F
+   62.24     .45      50
+NODE   1Mixed Reach     .102248*      20      20      20       0                           0.429           0.254
+       1       F
+       4
+       0    71.1       0    61.1      20    61.1      20    71.1
+Section - XS Manning's/Roughness Data
+       1       F       F       0
+       0    .015
+                                       F       F       0      20       F       F       0       0                
+       0       0       F
+       0       F
+    62.1     .45      50
+NODE   1Mixed Reach     .098464*      20      20      20       0                           0.429           0.248
+       1       F
+       4
+       0   70.96       0   60.96      20   60.96      20   70.96
+Section - XS Manning's/Roughness Data
+       1       F       F       0
+       0    .015
+                                       F       F       0      20       F       F       0       0                
+       0       0       F
+       0       F
+   61.96     .45      50
+NODE   1Mixed Reach     .09468*       20      20      20       0                           0.429           0.242
+       1       F
+       4
+       0   70.82       0   60.81      20   60.81      20   70.82
+Section - XS Manning's/Roughness Data
+       1       F       F       0
+       0    .015
+                                       F       F       0      20       F       F       0       0                
+       0       0       F
+       0       F
+   61.81     .45      50
+NODE   1Mixed Reach     .090896*      20      20      20       0                           0.429           0.237
+       1       F
+       4
+       0   70.67       0   60.67      20   60.67      20   70.67
+Section - XS Manning's/Roughness Data
+       1       F       F       0
+       0    .015
+                                       F       F       0      20       F       F       0       0                
+       0       0       F
+       0       F
+   61.67     .45      50
+NODE   1Mixed Reach     .087112*      20      20      20       0                           0.429           0.231
+       1       F
+       4
+       0   70.53       0   60.53      20   60.53      20   70.53
+Section - XS Manning's/Roughness Data
+       1       F       F       0
+       0    .015
+                                       F       F       0      20       F       F       0       0                
+       0       0       F
+       0       F
+   61.53     .45      50
+NODE   1Mixed Reach     .083328*      20      20      20       0                           0.429           0.225
+       1       F
+       4
+       0   70.39       0   60.39      20   60.39      20   70.39
+Section - XS Manning's/Roughness Data
+       1       F       F       0
+       0    .015
+                                       F       F       0      20       F       F       0       0                
+       0       0       F
+       0       F
+   61.39     .45      50
+NODE   1Mixed Reach     .079544*      20      20      20       0                           0.429            0.22
+       1       F
+       4
+       0   70.24       0   60.24      20   60.24      20   70.24
+Section - XS Manning's/Roughness Data
+       1       F       F       0
+       0    .015
+                                       F       F       0      20       F       F       0       0                
+       0       0       F
+       0       F
+   61.24     .45      50
+NODE   1Mixed Reach     0.07576       20      20      20       0                           0.429           0.214
+       1       F
+       4
+       0    70.1       0    60.1      20    60.1      20    70.1
+Section - XS Manning's/Roughness Data
+       1       F       F       0
+       0    .015
+                                       F       F       0      20       F       F       0       0                
+       0       0       F
+       0       F
+    61.1     .45      50
+NODE   1Mixed Reach     .071972*      20      20      20       0                           0.429           0.209
+       1       F
+       4
+       0   69.96       0   59.96      20   59.96      20   69.96
+Section - XS Manning's/Roughness Data
+       1       F       F       0
+       0    .015
+                                       F       F       0      20       F       F       0       0                
+       0       0       F
+       0       F
+   60.96     .45      50
+NODE   1Mixed Reach     .068184*      20      20      20       0                           0.429           0.203
+       1       F
+       4
+       0   69.81       0   59.81      20   59.81      20   69.81
+Section - XS Manning's/Roughness Data
+       1       F       F       0
+       0    .015
+                                       F       F       0      20       F       F       0       0                
+       0       0       F
+       0       F
+   60.81     .45      50
+NODE   1Mixed Reach     .064396*      20      20      20       0                           0.429           0.197
+       1       F
+       4
+       0   69.67       0   59.67      20   59.67      20   69.67
+Section - XS Manning's/Roughness Data
+       1       F       F       0
+       0    .015
+                                       F       F       0      20       F       F       0       0                
+       0       0       F
+       0       F
+   60.67     .45      50
+NODE   1Mixed Reach     .060608*      20      20      20       0                           0.429           0.192
+       1       F
+       4
+       0   69.52       0   59.52      20   59.52      20   69.52
+Section - XS Manning's/Roughness Data
+       1       F       F       0
+       0    .015
+                                       F       F       0      20       F       F       0       0                
+       0       0       F
+       0       F
+   60.52     .45      50
+NODE   1Mixed Reach     .05682*       20      20      20       0                           0.429           0.186
+       1       F
+       4
+       0   69.38       0   59.38      20   59.38      20   69.38
+Section - XS Manning's/Roughness Data
+       1       F       F       0
+       0    .015
+                                       F       F       0      20       F       F       0       0                
+       0       0       F
+       0       F
+   60.38     .45      50
+NODE   1Mixed Reach     .053032*      20      20      20       0                           0.429           0.181
+       1       F
+       4
+       0   69.24       0   59.24      20   59.24      20   69.24
+Section - XS Manning's/Roughness Data
+       1       F       F       0
+       0    .015
+                                       F       F       0      20       F       F       0       0                
+       0       0       F
+       0       F
+   60.24     .45      50
+NODE   1Mixed Reach     .049244*      20      20      20       0                           0.429           0.175
+       1       F
+       4
+       0   69.09       0   59.09      20   59.09      20   69.09
+Section - XS Manning's/Roughness Data
+       1       F       F       0
+       0    .015
+                                       F       F       0      20       F       F       0       0                
+       0       0       F
+       0       F
+   60.09     .45      50
+NODE   1Mixed Reach     .045456*      20      20      20       0                           0.429           0.169
+       1       F
+       4
+       0   68.95       0   58.95      20   58.95      20   68.95
+Section - XS Manning's/Roughness Data
+       1       F       F       0
+       0    .015
+                                       F       F       0      20       F       F       0       0                
+       0       0       F
+       0       F
+   59.95     .45      50
+NODE   1Mixed Reach     .041668*      20      20      20       0                           0.429           0.164
+       1       F
+       4
+       0    68.8       0    58.8      20    58.8      20    68.8
+Section - XS Manning's/Roughness Data
+       1       F       F       0
+       0    .015
+                                       F       F       0      20       F       F       0       0                
+       0       0       F
+       0       F
+    59.8     .45      50
+NODE   1Mixed Reach     0.03788       20      20      20       0                           0.429           0.158
+       1       F
+       4
+       0   68.66       0   58.66      20   58.66      20   68.66
+Section - XS Manning's/Roughness Data
+       1       F       F       0
+       0    .015
+                                       F       F       0      20       F       F       0       0                
+       0       0       F
+       0       F
+   59.66     .45      50
+NODE   1Mixed Reach     .034092*      20      20      20       0                           0.429           0.152
+       1       F
+       4
+       0   68.52       0   58.52      20   58.52      20   68.52
+Section - XS Manning's/Roughness Data
+       1       F       F       0
+       0    .015
+                                       F       F       0      20       F       F       0       0                
+       0       0       F
+       0       F
+   59.52     .45      50
+NODE   1Mixed Reach     .030304*      20      20      20       0                           0.429           0.147
+       1       F
+       4
+       0   68.37       0   58.37      20   58.37      20   68.37
+Section - XS Manning's/Roughness Data
+       1       F       F       0
+       0    .015
+                                       F       F       0      20       F       F       0       0                
+       0       0       F
+       0       F
+   59.37     .45      50
+NODE   1Mixed Reach     .026516*      20      20      20       0                           0.429           0.141
+       1       F
+       4
+       0   68.23       0   58.23      20   58.23      20   68.23
+Section - XS Manning's/Roughness Data
+       1       F       F       0
+       0    .015
+                                       F       F       0      20       F       F       0       0                
+       0       0       F
+       0       F
+   59.23     .45      50
+NODE   1Mixed Reach     .022728*      20      20      20       0                           0.429           0.136
+       1       F
+       4
+       0   68.09       0   58.09      20   58.09      20   68.09
+Section - XS Manning's/Roughness Data
+       1       F       F       0
+       0    .015
+                                       F       F       0      20       F       F       0       0                
+       0       0       F
+       0       F
+   59.09     .45      50
+NODE   1Mixed Reach     .01894*       20      20      20       0                           0.429            0.13
+       1       F
+       4
+       0   67.95       0   57.94      20   57.94      20   67.95
+Section - XS Manning's/Roughness Data
+       1       F       F       0
+       0    .015
+                                       F       F       0      20       F       F       0       0                
+       0       0       F
+       0       F
+   58.94     .45      50
+NODE   1Mixed Reach     .015152*      20      20      20       0                           0.429           0.124
+       1       F
+       4
+       0    67.8       0    57.8      20    57.8      20    67.8
+Section - XS Manning's/Roughness Data
+       1       F       F       0
+       0    .015
+                                       F       F       0      20       F       F       0       0                
+       0       0       F
+       0       F
+    58.8     .45      50
+NODE   1Mixed Reach     .011364*      20      20      20       0                           0.429           0.119
+       1       F
+       4
+       0   67.66       0   57.66      20   57.66      20   67.66
+Section - XS Manning's/Roughness Data
+       1       F       F       0
+       0    .015
+                                       F       F       0      20       F       F       0       0                
+       0       0       F
+       0       F
+   58.66     .45      50
+NODE   1Mixed Reach     .007576*      20      20      20       0                           0.429           0.113
+       1       F
+       4
+       0   67.52       0   57.52      20   57.52      20   67.52
+Section - XS Manning's/Roughness Data
+       1       F       F       0
+       0    .015
+                                       F       F       0      20       F       F       0       0                
+       0       0       F
+       0       F
+   58.52     .45      50
+NODE   1Mixed Reach     .003788*      20      20      20       0                           0.429           0.107
+       1       F
+       4
+       0   67.37       0   57.37      20   57.37      20   67.37
+Section - XS Manning's/Roughness Data
+       1       F       F       0
+       0    .015
+                                       F       F       0      20       F       F       0       0                
+       0       0       F
+       0       F
+   58.37     .45      50
+NODE   1Mixed Reach     0.00000                                0                           0.429           0.102
+       1       F
+       4
+       0   67.23       0   57.23      20   57.23      20   67.23
+Section - XS Manning's/Roughness Data
+       1       F       F       0
+       0    .015
+                                       F       F       0      20       F       F       0       0                
+       0       0       F
+       0       F
+   58.23     .45      50

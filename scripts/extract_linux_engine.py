@@ -7,6 +7,7 @@ usage: uv run python scripts/extract_linux_engine.py <setup.exe> <out dir>
 The ISSetupStream layout (46-byte stream header; 48-byte entry header, UTF-16 name, data XOR-encoded
 in 1024-byte chunks with a key from the name and 13 35 86 07) follows the ISx project's notes.
 """
+import os
 import shutil
 import struct
 import subprocess
@@ -61,7 +62,9 @@ def main(exe: Path, out: Path):
         (Path(tmp) / "ras.msi").write_bytes(msi)
         subprocess.run(["docker", "run", "--rm", "-v", f"{tmp}:/w", "debian:bookworm-slim", "bash", "-c",
                         "apt-get -qq update >/dev/null && apt-get -qq install -y msitools >/dev/null 2>&1 "
-                        "&& mkdir -p /w/x && cd /w/x && msiextract ../ras.msi >/dev/null"], check=True)
+                        "&& mkdir -p /w/x && cd /w/x && msiextract ../ras.msi >/dev/null "
+                        # on Linux the container's files are root's: give them back, so the folder can be removed
+                        f"&& chown -R {os.getuid()}:{os.getgid()} /w"], check=True)
         linux = next(Path(tmp, "x").glob("Program Files/HEC/HEC-RAS/*/Linux/Linux"))
         shutil.rmtree(out, ignore_errors=True)
         shutil.copytree(linux, out)
