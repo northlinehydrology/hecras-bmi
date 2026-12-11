@@ -30,7 +30,6 @@ not show is how closely HEC-RAS 7's own rebuild from the terrain would match the
 from __future__ import annotations
 
 import os
-import shutil
 import sys
 from pathlib import Path
 
@@ -38,6 +37,7 @@ import h5py
 import numpy as np
 
 from hecras_bmi.engine import Engine
+from hecras_bmi.stage import stage
 
 BC = "Event Conditions/Unsteady/Boundary Conditions"
 
@@ -60,11 +60,10 @@ def graft(src: Path, project: str, plan: str, geometry: Path, out: Path) -> list
     hdf = src / f"{project}.p{plan}.tmp.hdf"
     with h5py.File(hdf, "r") as h:
         geom = h["Plan Data/Plan Information"].attrs["Geometry Filename"].decode().strip()[-2:]
-    out.mkdir(parents=True, exist_ok=True)
-    for f in [hdf, src / f"{project}.b{plan}", src / f"{project}.x{geom}"]:
-        shutil.copy2(f, out / f.name)
-    notes = []
-    with h5py.File(out / hdf.name, "r+") as t, h5py.File(geometry, "r") as g, h5py.File(hdf, "r") as new:
+    # the plan's files, as hecras_bmi.stage stages any plan; geometry tables come after the graft
+    staged = stage(src, project, plan, out, overwrite=True)
+    notes: list[str] = []
+    with h5py.File(staged.plan, "r+") as t, h5py.File(geometry, "r") as g, h5py.File(hdf, "r") as new:
         del t["Geometry"]
         g.copy("Geometry", t)
         geo = t["Geometry"]

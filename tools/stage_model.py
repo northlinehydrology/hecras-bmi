@@ -1,9 +1,10 @@
-"""Copy the three files a preprocessed HEC-RAS plan runs from into a model folder.
+"""Stage a preprocessed HEC-RAS plan into a model folder (hecras_bmi.stage, with the test models' names).
 
     uv run python tools/stage_model.py <preprocessed folder> <project> <plan ##> <out folder>
 
 With HECRAS_ENGINE set, the staged plan also gets its geometry tables from HEC's Linux RasGeomPreprocess, so
-initialize doesn't build them on every run (minutes for a 1D/2D model).
+initialize doesn't build them on every run (minutes for a 1D/2D model). For a project built from scratch, which
+Windows HEC-RAS hasn't run yet, use ``hecras-bmi-stage build`` (docs/staging.md).
 
 A plan preprocessed by HEC-RAS on Windows (ras-commander's RasPreprocess, or Compute with "Write
 preprocessed files") leaves <project>.p##.tmp.hdf, <project>.b## and <project>.x## beside the project.
@@ -23,29 +24,16 @@ Those three are all RasUnsteady reads. The tests look for staged models in $HECR
 from __future__ import annotations
 
 import os
-import shutil
 import sys
 from pathlib import Path
 
-import h5py
-
-from hecras_bmi.engine import Engine
+from hecras_bmi.stage import Staged
+from hecras_bmi.stage import stage as _stage
 
 
 def stage(src: Path, project: str, plan: str, out: Path) -> list[Path]:
-    hdf = src / f"{project}.p{plan}.tmp.hdf"
-    with h5py.File(hdf, "r") as h:
-        geom = h["Plan Data/Plan Information"].attrs["Geometry Filename"].decode().strip()[-2:]
-    out.mkdir(parents=True, exist_ok=True)
-    files = [hdf, src / f"{project}.b{plan}", src / f"{project}.x{geom}"]
-    for f in files:
-        shutil.copy2(f, out / f.name)
-    with h5py.File(out / hdf.name, "r") as h:
-        has_tables = "GeomPreprocess" in h["Geometry"]
-    if not has_tables and os.environ.get("HECRAS_ENGINE"):
-        Engine(os.environ["HECRAS_ENGINE"]).run(out, project, plan, geom, program="RasGeomPreprocess")
-        (out / f"geompre_{plan}.log").unlink(missing_ok=True)
-    return [out / f.name for f in files]
+    s: Staged = _stage(src, project, plan, out, engine=os.environ.get("HECRAS_ENGINE"), overwrite=True)
+    return s.files
 
 
 if __name__ == "__main__":
