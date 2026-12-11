@@ -437,8 +437,10 @@ def met_series(b: Bc) -> list[dict[str, Series]]:
 
 # ---------------------------------------------------------------- windows
 
-# the .bc's met series: (BMI input name, units, factor from .bc units to SI). An SI .bc holds deg C, mb and W m-2;
-# humidity is the vapour pressure Ras.exe works out from the .w## file's humidity, whatever units it was given in.
+# the .bc's met series: (BMI input name, units, factor from .bc units to SI). An SI .bc holds deg C, mb and W m-2.
+# Humidity in the .bc is vapour pressure in mb, whatever humidity unit the .w## file states: Ras.exe converts it
+# (a dew point of 3.9 deg C, "Constant Units= 4", is written as 8.0755 mb, Tetens' saturation vapour pressure at
+# 3.9 deg C; 15 deg C as 17.0535), in U.S. customary plans too. The BMI input is that vapour pressure in Pa.
 MET_INPUTS = {
     "Air Temperature": ("atmosphere_bottom_air__temperature", "deg_C", 1.0),
     "Humidity": ("atmosphere_bottom_air_water~vapor__partial_pressure", "Pa", 100.0),

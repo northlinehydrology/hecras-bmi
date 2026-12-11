@@ -245,7 +245,13 @@ def test_bmi_offers_temperature_and_met(tmp_path):
     assert t[1] == pytest.approx(30.12346) and m._wq.held_bnd[m._wq_bnd[1]] == t[1]
     m.set_value_at_indices("boundary_water__temperature", np.array([1]), np.array([np.nan]))
     assert t[1] == own and np.isnan(m._wq.held_bnd[m._wq_bnd[1]])
-    assert m.get_value_ptr("atmosphere_bottom_air_water~vapor__partial_pressure")[0] == pytest.approx(807.55)
+    # humidity: the .bc's vapour pressure in mb (8.0755, Ras.exe's for a 3.9 deg C dew point), the input in Pa
+    vp = "atmosphere_bottom_air_water~vapor__partial_pressure"
+    assert m.get_var_units(vp) == "Pa" and m.get_value_ptr(vp)[0] == pytest.approx(807.55)
+    m.set_value(vp, np.array([1705.35]))
+    assert m._wq.held_met[(0, "Humidity")] == 17.0535
+    with pytest.raises(ValueError, match="at least 0"):
+        m.set_value(vp, np.array([-1.0]))
     m.set_value("atmosphere_bottom_air__pressure", np.array([101325.0]))
     assert m._wq.held_met[(0, "Barometric Pressure")] == 1013.25
     m.finalize()

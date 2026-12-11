@@ -352,6 +352,8 @@ class HecRasBmi(Bmi):
     def _set_wq(self, name: str, inds: np.ndarray, src: np.ndarray) -> None:
         if np.any(np.isinf(src)):
             raise ValueError(f"{name}: values must be finite (NaN for the plan's own series)")
+        if name == WQ.MET_INPUTS["Humidity"][0] and np.any(src < 0):
+            raise ValueError(f"{name}: vapour pressure in Pa must be at least 0 (NaN for the plan's own series)")
         w, var = self._wq, self._vars[name]
         if name == WQ_BND_TEMP:
             m, f = None, 1.0
@@ -679,9 +681,12 @@ class HecRasBmi(Bmi):
         - ``boundary_water__temperature`` (deg C): the water temperature at an upstream end or of a lateral inflow
           (a lateral inflow at a set temperature is a point source of heat).
         - met, per met dataset: ``atmosphere_bottom_air__temperature`` (deg C),
-          ``atmosphere_bottom_air_water~vapor__partial_pressure`` (Pa), ``land_surface_radiation~incoming~
-          shortwave__energy_flux`` (W m-2), ``atmosphere__cloud_cover_fraction`` (0-1),
+          ``atmosphere_bottom_air_water~vapor__partial_pressure`` (Pa, at least 0), ``land_surface_radiation~
+          incoming~shortwave__energy_flux`` (W m-2), ``atmosphere__cloud_cover_fraction`` (0-1),
           ``atmosphere_bottom_air_flow__speed`` (m s-1), ``atmosphere_bottom_air__pressure`` (Pa).
+          Humidity is the vapour pressure itself, in Pa: not relative humidity, dew point or mb. The .bc## holds
+          it in mb (Pa / 100), the unit the engine reads it in, whatever humidity unit the .w## file was given in
+          (Ras.exe converts; docs/water-quality.md).
 
         Each replaces the plan's own series over the window. HEC-RAS takes values as written in its files (eight
         characters in the .b file, single precision in the plan HDF, the .bc##'s twelve-character fields); reading

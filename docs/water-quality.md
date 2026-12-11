@@ -45,9 +45,18 @@ from a driver, and gives back temperature in each water quality cell.
   water quality faces (at cross sections) and cells (between them); for unsteady hydraulics the results file and
   `Hydrodynamics date diff`; junctions; mass injections; initial conditions per constituent in 8-character fields,
   ten a line; boundary series (`<constituent> at: <river> <reach> <RS>`, laterals `... <RS> - <RS>`); lateral
-  flows; per met dataset air temperature, humidity (as vapour pressure, mb), shortwave (a 10-minute table when
-  computed), cloudiness, wind and pressure; each cell's met dataset. Series are (day, value) pairs, a 20-character
-  day (8 decimals) and a 12-character value, four pairs a line, days from `Sim StartDate`.
+  flows; per met dataset air temperature, humidity (as vapour pressure, mb: below), shortwave (a 10-minute table
+  when computed), cloudiness, wind and pressure; each cell's met dataset. Series are (day, value) pairs, a
+  20-character day (8 decimals) and a 12-character value, four pairs a line, days from `Sim StartDate`.
+- **Humidity in the `.bc##` is vapour pressure in mb**, whatever humidity unit the `.w##` file states: Ras.exe
+  converts it when it writes the `.bc##`, and the engine reads what Ras.exe wrote. A dew point of 3.9 deg C
+  (`Constant Value=3.9`, `Constant Units= 4` in the `.w01`) is written as `8.0755` in the Nutrient model's SI
+  `.bc02` and in Bald Eagle's U.S. customary `.bc01` alike, and 15 deg C as `17.0535` in the Saline River study's;
+  both are Tetens' saturation vapour pressure at the dew point (6.108 exp(17.27 T / (T + 237.3)) mb: 8.0755 and
+  17.0535). So anything that writes a `.bc##`'s humidity series itself writes vapour pressure in mb, not the
+  `.w##`'s unit. (HEC's manuals could not be read for this; the conversions above are Ras.exe 7.0.1's own.) The
+  wrapper's input, `atmosphere_bottom_air_water~vapor__partial_pressure`, is that vapour pressure in Pa (the `.bc`
+  value times 100).
 - **The restart file** (`.wqrst`): a 26-byte header (`Version 4.0 March 2008`), the constituent names in 32-byte
   fields, the cell count (int32), then each cell's constituents as float64. It holds the full state in double
   precision. But the engine doesn't read it: Ras.exe starts a run from one by writing it into the `.bc##`'s initial
@@ -143,6 +152,8 @@ also carries the hydraulics' differences: 3.6e-5 deg C after two days on Bald Ea
   cycle of air temperature and shortwave; a driver that has them hourly should run hourly windows.
 - **Other constituents** (nutrients, dissolved oxygen) run and restart with temperature but aren't offered as
   variables yet.
+- **Humidity** is the vapour pressure in Pa: not relative humidity, not dew point, not mb. Convert first (from a dew
+  point T in deg C, Tetens' 610.8 exp(17.27 T / (T + 237.3)) Pa is what Ras.exe uses). Negative values are refused.
 
 ## Limits
 

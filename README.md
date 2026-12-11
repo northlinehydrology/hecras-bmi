@@ -123,7 +123,9 @@ vm = "Windows 11"               # the Parallels VM; the run folder must be under
 
 The `.bc##` comes from running the plan once, with water quality on, in Windows HEC-RAS 7.0.1. Each window then
 runs on that window's hydraulics from the previous window's water quality restart, and
-`channel_water__temperature` is the state at its end. `docs/water-quality.md` has how it works and the restart tests.
+`channel_water__temperature` is the state at its end. Humidity is an input as vapour pressure in Pa (the `.bc##`
+holds it in mb, whatever unit the `.w##` file gives). `docs/water-quality.md` has how it works and the restart
+tests.
 
 ## Variables
 

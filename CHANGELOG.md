@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **Humidity's unit documented.** The `.bc##` holds humidity as vapour pressure in mb whatever the `.w##` file's
+  humidity unit: Ras.exe converts (a 3.9 deg C dew point becomes 8.0755 mb, Tetens' formula), in SI and U.S.
+  customary plans alike. The input `atmosphere_bottom_air_water~vapor__partial_pressure` is that vapour pressure in
+  Pa, said so in its docstring, and a negative one is refused.
+
 ## 0.2.0 (2026-12-11)
 
 - **Water quality (water temperature), optional.** With a `[water_quality]` table in the TOML, each window runs
