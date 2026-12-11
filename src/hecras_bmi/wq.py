@@ -29,14 +29,15 @@ import math
 import os
 import re
 import shutil
-import subprocess
 import time
 from dataclasses import dataclass
 from datetime import datetime
-from pathlib import Path, PurePosixPath, PureWindowsPath
+from pathlib import Path
 
 import h5py
 import numpy as np
+
+from .windows import GuestError, WindowsHost
 
 TS = "Results/Unsteady/Output/Output Blocks/Base Output/Unsteady Time Series"
 KINETICS = "Event Conditions/Water Quality"
@@ -355,7 +356,8 @@ class WqEngine:
 
     ``runner``: ``"native"`` (on Windows) or ``"parallels"`` (macOS host: ``prlctl exec <vm>`` as the logged-in
     user; the run folder must be under ``share_host``, which the guest sees as ``share_guest``, by default the
-    home folder as ``\\\\psf\\Home``). The guest copies the folder to its own disk, runs there and copies back.
+    home folder as ``\\\\psf\\Home``). The guest copies the folder to its own disk, runs there and copies back
+    (``windows.WindowsHost``, which ``Ras.exe`` runs through too).
     """
 
     DEFAULT_EXE = r"C:\Program Files (x86)\HEC\HEC-RAS\7.0.1\x64\RasWaterQuality.exe"
@@ -363,64 +365,25 @@ class WqEngine:
     def __init__(self, exe: str = DEFAULT_EXE, runner: str = "auto", vm: str = "Windows 11",
                  share_host: str | os.PathLike | None = None, share_guest: str = r"\\psf\Home",
                  guest_dir: str = r"C:\hecras-bmi-wq", retries: int = 10):
-        if runner == "auto":
-            runner = "native" if os.name == "nt" else "parallels"
-        if runner not in ("native", "parallels"):
-            raise ValueError(f"runner must be native, parallels or auto, not {runner!r}")
-        if runner == "parallels" and shutil.which("prlctl") is None:
-            raise WqEngineError("runner \"parallels\" needs prlctl (Parallels Desktop) on the PATH")
-        self.exe, self.runner, self.vm = exe.replace("/", "\\"), runner, vm
-        self.share_host = Path(share_host or Path.home()).resolve()
-        self.share_guest, self.guest_dir, self.retries = share_guest, guest_dir, retries
+        try:
+            self.host = WindowsHost(runner, vm, share_host, share_guest, guest_dir, retries)
+        except GuestError as e:
+            raise WqEngineError(str(e)) from None
+        self.exe, self.runner, self.vm = exe.replace("/", "\\"), self.host.runner, vm
 
     def _guest(self, p: Path) -> str:
-        rel = Path(p).resolve().relative_to(self.share_host)
-        return str(PureWindowsPath(self.share_guest, *PurePosixPath(rel.as_posix()).parts))
+        return self.host.guest(p)
 
     def run(self, folder: Path, hdf_name: str) -> float:
         """Run the engine on ``folder/hdf_name``; returns wall seconds. Outputs land in folder."""
         folder = Path(folder).resolve()
         t0 = time.time()
-        if self.runner == "native":
-            r = subprocess.run([self.exe, str(folder / hdf_name)], cwd=folder, capture_output=True, text=True)
-            out, code = r.stdout, r.returncode
-        else:
-            out, code = self._run_parallels(folder, hdf_name)
+        out, code = self.host.run(folder, [f'"{self.exe}" "%WORK%\\{hdf_name}"'])
         (folder / "wq_engine.log").write_text(out)
         if code != 0 or "Water Quality Simulation Complete" not in out:
             tail = "\n".join(l for l in out.splitlines()[-30:] if l.strip())
             raise WqEngineError(f"RasWaterQuality failed (exit {code}) in {folder}:\n{tail}")
         return time.time() - t0
-
-    def _run_parallels(self, folder: Path, hdf_name: str) -> tuple[str, int]:
-        src = self._guest(folder)
-        work = f"{self.guest_dir}\\{folder.name}"
-        bat = folder / "_wq_run.bat"
-        bat.write_bytes("\r\n".join([
-            "@echo off",
-            f'if exist "{work}" rmdir /s /q "{work}"',
-            f'mkdir "{work}"',
-            f'xcopy /e /i /q /y "{src}" "{work}" > nul',
-            f'cd /d "{work}"',
-            f'"{self.exe}" "{work}\\{hdf_name}"',
-            "set RC=%ERRORLEVEL%",
-            f'xcopy /e /i /q /y "{work}" "{src}" > nul',
-            f'rmdir /s /q "{work}"',
-            "exit /b %RC%", ""]).encode())
-        cmd = f'mkdir {self.guest_dir} 2>nul & type "{src}\\_wq_run.bat" > "{self.guest_dir}\\_wq_run.bat" & ' \
-              f'"{self.guest_dir}\\_wq_run.bat"'
-        out, code = "", -1
-        for _ in range(self.retries):
-            t = time.time()
-            r = subprocess.run(["prlctl", "exec", self.vm, "--current-user", "cmd.exe", "/c", cmd],
-                               capture_output=True, text=True)
-            out, code = (r.stdout or "").replace("\r", ""), r.returncode
-            # prlctl fails at random before the guest command starts ("PrlJob_..."); retry those
-            if code == 0 or (time.time() - t > 3 and "PrlJob" not in (r.stderr or "")):
-                break
-            time.sleep(2)
-        bat.unlink(missing_ok=True)
-        return out, code
 
 
 # ---------------------------------------------------------------- the model's layout, from the .bc
