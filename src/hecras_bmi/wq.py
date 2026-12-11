@@ -1,0 +1,554 @@
+"""HEC-RAS water quality for one window: the ``.bc##`` input, the restart file and the Windows engine.
+
+HEC-RAS 7.0.1 computes water quality in ``x64\\RasWaterQuality.exe``, a Windows program with no Linux build.
+It takes one argument, the plan's results HDF (``<project>.p##.hdf``), and beside it reads
+``<project>.bc##``, a text file that Ras.exe writes from the ``.w##`` file, the plan and the geometry:
+run times, the cells and faces, initial conditions, boundary series, laterals and met data. It writes
+``.wq_msg##`` (messages), ``.wq##`` (binary results), ``.wq##.hdf`` (cell concentrations) and, when asked,
+``.p##.wqrst`` (a restart).
+
+The hydraulics it reads come from the plan HDF, so they can come from HEC's Linux engine: on the same plan
+they are bit-identical to Windows HEC-RAS's (``docs/water-quality.md``).
+
+Formats were read from HEC-RAS 7.0.1's own ``.bc##`` files (``tests/data/wq_*``) and from the engine's
+behaviour:
+
+- Ras.exe 7.0.1 leaves out a ``Step Increment`` line after ``Output All Steps`` that the engine reads, and
+  for plans older than 7.0 writes ``Kinetics Update Freq = 0``, which divides by zero. ``fix`` repairs both.
+- Series are (day, value) pairs, a 20-character day (8 decimals) and a 12-character value, four pairs a line;
+  days count from ``Sim StartDate``/``Sim StartTime``.
+- The engine writes a restart at the first computation step that starts at or after the requested time, and
+  only if the run goes on past it. Ras.exe starts a run from a restart by writing the state into the initial
+  conditions as text, in 8-character fields, ten a line; ``set_initial`` does the same.
+- Output rows for cells are step averages; the restart holds the state.
+"""
+
+from __future__ import annotations
+
+import math
+import os
+import re
+import shutil
+import subprocess
+import time
+from dataclasses import dataclass
+from datetime import datetime
+from pathlib import Path, PurePosixPath, PureWindowsPath
+
+import h5py
+import numpy as np
+
+TS = "Results/Unsteady/Output/Output Blocks/Base Output/Unsteady Time Series"
+_PAIR = re.compile(r"^( *-?\d+\.\d{8})(.{12})")
+_INT = re.compile(r"^ *-?\d+$")
+
+
+# ---------------------------------------------------------------- numbers
+
+def fmt8(x: float) -> str:
+    """The closest value to x that fits an 8-character field (right-aligned), as the engine reads ICs."""
+    x = float(x)
+    if x == 0 or not math.isfinite(x):
+        return f"{0:8d}" if x == 0 else f"{x:8.1E}"
+    cands = []
+    for d in range(8):
+        s = f"{x:.{d}f}"
+        cands += [s, s.replace("0.", ".", 1) if s.startswith(("0.", "-0.")) else s]
+    for d in range(5):
+        s = f"{x:.{d}E}"
+        cands += [s, re.sub(r"E([+-])0(\d)$", r"E\1\2", s)]
+    cands = [s for s in cands if len(s) <= 8]
+    best = min(cands, key=lambda s: (abs(float(s) - x), len(s)))
+    return best.rjust(8)
+
+
+def _pairs_line(pairs: list[tuple[float, str]]) -> list[str]:
+    out = []
+    for i in range(0, len(pairs), 4):
+        out.append("".join(f"{d:20.8f}{v:>12}" for d, v in pairs[i:i + 4]))
+    return out
+
+
+def value12(v: float) -> str:
+    s = f"{v:.7g}"
+    if len(s) > 12:
+        s = f"{v:.5E}"
+    return s
+
+
+# ---------------------------------------------------------------- .bc file
+
+@dataclass
+class Series:
+    """One (day, value) series in a .bc file: its label line, count line and pair lines."""
+    label: str
+    count_line: int   # index of the line holding the number of pairs
+    first: int        # first pair line
+    end: int          # one past the last pair line
+
+    def pairs(self, lines: list[str]) -> list[tuple[float, str]]:
+        out = []
+        for l in lines[self.first:self.end]:
+            for i in range(0, len(l), 32):
+                out.append((float(l[i:i + 20]), l[i + 20:i + 32].strip()))
+        return out
+
+
+class Bc:
+    """A ``.bc##`` file as lines (CRLF on disk)."""
+
+    def __init__(self, text: str):
+        self.lines = text.replace("\r\n", "\n").split("\n")
+        if self.lines and self.lines[-1] == "":
+            self.lines.pop()
+
+    @classmethod
+    def read(cls, path: Path) -> "Bc":
+        return cls(Path(path).read_bytes().decode("latin-1"))
+
+    def text(self) -> str:
+        return "\r\n".join(self.lines) + "\r\n"
+
+    def write(self, path: Path) -> None:
+        Path(path).write_bytes(self.text().encode("latin-1"))
+
+    def copy(self) -> "Bc":
+        b = Bc("")
+        b.lines = list(self.lines)
+        return b
+
+    # header -------------------------------------------------------------
+    def _find(self, key: str) -> int:
+        for i, l in enumerate(self.lines):
+            if l.startswith(key):
+                return i
+        raise KeyError(f".bc has no line starting {key!r}")
+
+    def get(self, key: str) -> str:
+        """Value of a header line 'Key = value' (key given up to its '=')."""
+        l = self.lines[self._find(key)]
+        return l.split("=", 1)[1].strip()
+
+    def set(self, key: str, value: str) -> None:
+        i = self._find(key)
+        head = self.lines[i].split("=", 1)[0]
+        self.lines[i] = f"{head}= {value}"
+
+    def _set_flag(self, key: str, on: bool) -> None:
+        i = self._find(key)
+        head = self.lines[i].split("=", 1)[0]
+        self.lines[i] = f"{head}=        {'T' if on else 'F'}"
+
+    def fix(self) -> list[str]:
+        """Repair Ras.exe 7.0.1's two .bc faults the engine trips on; returns what was changed."""
+        done = []
+        i = self._find("Output All Steps")
+        if not self.lines[i + 1].startswith("Step Increment"):
+            self.lines.insert(i + 1, "Step Increment         = 1")
+            done.append("added Step Increment = 1")
+        if float(self.get("Kinetics Update Freq")) == 0:
+            self.set("Kinetics Update Freq   ", "1")
+            done.append("Kinetics Update Freq 0 -> 1")
+        return done
+
+    @property
+    def start(self) -> datetime:
+        return datetime.strptime(self.get("Sim StartDate") + self.get("Sim StartTime").rjust(4, "0"), "%d%b%Y%H%M")
+
+    # series -------------------------------------------------------------
+    def series(self) -> list[Series]:
+        out, ls, i = [], self.lines, 0
+        while i < len(ls) - 1:
+            if _INT.match(ls[i]) and _is_pairs(ls[i + 1]):
+                n = int(ls[i])
+                j, got = i + 1, 0
+                while j < len(ls) and got < n and _is_pairs(ls[j]):
+                    got += len(ls[j]) // 32
+                    j += 1
+                if got == n:
+                    out.append(Series(ls[i - 1].strip(), i, i + 1, j))
+                    i = j
+                    continue
+            i += 1
+        return out
+
+    def shift(self, days: float) -> None:
+        """Subtract days from every series day (to start the file later in the same event)."""
+        for k, l in enumerate(self.lines):
+            if _is_pairs(l):
+                self.lines[k] = "".join(f"{float(l[i:i + 20]) - days:20.8f}" + l[i + 20:i + 32]
+                                        for i in range(0, len(l), 32))
+
+    def set_series(self, s: Series, pairs: list[tuple[float, float]]) -> None:
+        """Replace a series' pairs (day, value); later Series objects from this file are stale after this."""
+        body = _pairs_line([(d, value12(v)) for d, v in pairs])
+        self.lines[s.first:s.end] = body
+        self.lines[s.count_line] = f"{len(pairs):8d}"
+
+    # window -------------------------------------------------------------
+    def window(self, start: datetime, days: float, step_s: float, write_restart: bool = True,
+               hydro_start: datetime | None = None) -> None:
+        """Set the run to [start, start + days] plus one computation step, with a restart at the end.
+
+        The engine writes a restart at the first step starting at or after the requested time and only if
+        the run goes on, so the run ends one step late and asks for the restart half a step early: with
+        fixed steps the restart is the state at exactly start + days.
+        """
+        d0 = (start - self.start).total_seconds() / 86400
+        if d0:
+            self.shift(d0)
+        e = step_s / 86400
+        self.set("Sim Start (days)       ", "0")
+        self.set("Sim End   (days)       ", f"{days + e:.12g}")
+        self.set("Sim StartDate          ", f"{start:%d%b%Y}".upper())
+        self.set("Sim StartTime          ", f"{start:%H%M}")
+        self.set("Max time step(sec)     ", f"{step_s:g}")
+        self._set_flag("Write Restart", write_restart)
+        self.set("Restart SimTime   ", f"{days - e / 2:.12g}" if write_restart else "0")
+        if hydro_start is not None:
+            self.set("Hydrodynamics date diff ", f"{(start - hydro_start).total_seconds() / 86400:.12g}")
+
+    def set_file(self, label: str, name: str) -> None:
+        """Set the file name on the line after a label ('Hydrodynamics File', 'XS Property Tables File')."""
+        i = self.lines.index(label)
+        self.lines[i + 1] = name
+
+    def restart_name(self) -> str:
+        return self.lines[self._find("Restart SimTime") + 1].strip()
+
+    def set_restart_name(self, name: str) -> None:
+        self.lines[self._find("Restart SimTime") + 1] = name
+
+    # initial conditions ---------------------------------------------------
+    def constituents(self) -> list[str]:
+        i0 = self.lines.index("Initial Conditions")
+        out = []
+        for l in self.lines[i0 + 1:]:
+            if l.startswith("Boundary Conditions"):
+                break
+            if l.startswith("Constituent = "):
+                out.append(l[len("Constituent = "):].rsplit(" ", 1)[0].strip())
+        return out
+
+    def set_initial(self, names: list[str], state: np.ndarray) -> None:
+        """Initial conditions from a state (cells x constituents, in the order of names), 8-character fields."""
+        i0 = self.lines.index("Initial Conditions")
+        col = {n: k for k, n in enumerate(names)}
+        i = i0 + 1
+        while not self.lines[i].startswith("Boundary Conditions"):
+            l = self.lines[i]
+            if l.startswith("Constituent = "):
+                name = l[len("Constituent = "):].rsplit(" ", 1)[0].strip()
+                j = i + 1
+                while not self.lines[j].startswith(("Constituent = ", "Boundary Conditions")):
+                    j += 1
+                vals = [fmt8(v) for v in state[:, col[name]]]
+                body = ["".join(vals[k:k + 10]) for k in range(0, len(vals), 10)]
+                self.lines[i + 1:j] = body
+                i += 1 + len(body)
+                continue
+            i += 1
+
+    def initial(self) -> dict[str, np.ndarray]:
+        i0 = self.lines.index("Initial Conditions")
+        out, name, vals = {}, None, []
+        for l in self.lines[i0 + 1:]:
+            if l.startswith(("Constituent = ", "Boundary Conditions")):
+                if name is not None:
+                    out[name] = np.array(vals)
+                if l.startswith("Boundary Conditions"):
+                    break
+                name, vals = l[len("Constituent = "):].rsplit(" ", 1)[0].strip(), []
+                continue
+            vals += [float(l[k:k + 8]) for k in range(0, len(l), 8) if l[k:k + 8].strip()]
+        return out
+
+
+def _is_pairs(l: str) -> bool:
+    return len(l) >= 32 and len(l) % 32 == 0 and all(_PAIR.match(l[i:i + 32]) for i in range(0, len(l), 32))
+
+
+# ---------------------------------------------------------------- restart file
+
+def read_restart(path: Path) -> tuple[list[str], np.ndarray]:
+    """A ``.wqrst``: 26-byte header, names in 32-byte fields, int32 cell count, then cells x constituents
+    as float64 (cell by cell). Returns (names, state[cell, constituent])."""
+    b = Path(path).read_bytes()
+    if not b.startswith(b"Version 4.0"):
+        raise ValueError(f"{path}: not a HEC-RAS water quality restart file")
+    for n in range(1, 64):
+        off = 26 + 32 * n
+        if off + 4 > len(b):
+            break
+        ncell = int(np.frombuffer(b[off:off + 4], "<i4")[0])
+        if ncell > 0 and len(b) - off - 4 == ncell * n * 8:
+            names = [b[26 + 32 * k:58 + 32 * k].decode("latin-1").strip() for k in range(n)]
+            return names, np.frombuffer(b[off + 4:], "<f8").reshape(ncell, n).copy()
+    raise ValueError(f"{path}: unexpected restart layout ({len(b)} bytes)")
+
+
+def step_range(msg: Path) -> tuple[float, float]:
+    """(min, max) computation step in seconds, from the engine's message file."""
+    t = Path(msg).read_bytes().decode("latin-1")
+    hi = re.search(r"Maximum Time Step =\s*([\d.]+) min", t)
+    lo = re.search(r"Minimum Time Step =\s*([\d.]+) min", t)
+    if not (hi and lo):
+        raise ValueError(f"{msg}: no time step summary (did the run finish?)")
+    return float(lo.group(1)) * 60, float(hi.group(1)) * 60
+
+
+# ---------------------------------------------------------------- engine
+
+class WqEngineError(RuntimeError):
+    pass
+
+
+class WqEngine:
+    """HEC-RAS's ``RasWaterQuality.exe``, run natively on Windows or in a Parallels Windows VM.
+
+    ``runner``: ``"native"`` (on Windows) or ``"parallels"`` (macOS host: ``prlctl exec <vm>`` as the logged-in
+    user; the run folder must be under ``share_host``, which the guest sees as ``share_guest``, by default the
+    home folder as ``\\\\psf\\Home``). The guest copies the folder to its own disk, runs there and copies back.
+    """
+
+    DEFAULT_EXE = r"C:\Program Files (x86)\HEC\HEC-RAS\7.0.1\x64\RasWaterQuality.exe"
+
+    def __init__(self, exe: str = DEFAULT_EXE, runner: str = "auto", vm: str = "Windows 11",
+                 share_host: str | os.PathLike | None = None, share_guest: str = r"\\psf\Home",
+                 guest_dir: str = r"C:\hecras-bmi-wq", retries: int = 10):
+        if runner == "auto":
+            runner = "native" if os.name == "nt" else "parallels"
+        if runner not in ("native", "parallels"):
+            raise ValueError(f"runner must be native, parallels or auto, not {runner!r}")
+        if runner == "parallels" and shutil.which("prlctl") is None:
+            raise WqEngineError("runner \"parallels\" needs prlctl (Parallels Desktop) on the PATH")
+        self.exe, self.runner, self.vm = exe.replace("/", "\\"), runner, vm
+        self.share_host = Path(share_host or Path.home()).resolve()
+        self.share_guest, self.guest_dir, self.retries = share_guest, guest_dir, retries
+
+    def _guest(self, p: Path) -> str:
+        rel = Path(p).resolve().relative_to(self.share_host)
+        return str(PureWindowsPath(self.share_guest, *PurePosixPath(rel.as_posix()).parts))
+
+    def run(self, folder: Path, hdf_name: str) -> float:
+        """Run the engine on ``folder/hdf_name``; returns wall seconds. Outputs land in folder."""
+        folder = Path(folder).resolve()
+        t0 = time.time()
+        if self.runner == "native":
+            r = subprocess.run([self.exe, str(folder / hdf_name)], cwd=folder, capture_output=True, text=True)
+            out, code = r.stdout, r.returncode
+        else:
+            out, code = self._run_parallels(folder, hdf_name)
+        (folder / "wq_engine.log").write_text(out)
+        if code != 0 or "Water Quality Simulation Complete" not in out:
+            tail = "\n".join(l for l in out.splitlines()[-30:] if l.strip())
+            raise WqEngineError(f"RasWaterQuality failed (exit {code}) in {folder}:\n{tail}")
+        return time.time() - t0
+
+    def _run_parallels(self, folder: Path, hdf_name: str) -> tuple[str, int]:
+        src = self._guest(folder)
+        work = f"{self.guest_dir}\\{folder.name}"
+        bat = folder / "_wq_run.bat"
+        bat.write_bytes("\r\n".join([
+            "@echo off",
+            f'if exist "{work}" rmdir /s /q "{work}"',
+            f'mkdir "{work}"',
+            f'xcopy /e /i /q /y "{src}" "{work}" > nul',
+            f'cd /d "{work}"',
+            f'"{self.exe}" "{work}\\{hdf_name}"',
+            "set RC=%ERRORLEVEL%",
+            f'xcopy /e /i /q /y "{work}" "{src}" > nul',
+            f'rmdir /s /q "{work}"',
+            "exit /b %RC%", ""]).encode())
+        cmd = f'mkdir {self.guest_dir} 2>nul & type "{src}\\_wq_run.bat" > "{self.guest_dir}\\_wq_run.bat" & ' \
+              f'"{self.guest_dir}\\_wq_run.bat"'
+        out, code = "", -1
+        for _ in range(self.retries):
+            t = time.time()
+            r = subprocess.run(["prlctl", "exec", self.vm, "--current-user", "cmd.exe", "/c", cmd],
+                               capture_output=True, text=True)
+            out, code = (r.stdout or "").replace("\r", ""), r.returncode
+            # prlctl fails at random before the guest command starts ("PrlJob_..."); retry those
+            if code == 0 or (time.time() - t > 3 and "PrlJob" not in (r.stderr or "")):
+                break
+            time.sleep(2)
+        bat.unlink(missing_ok=True)
+        return out, code
+
+
+# ---------------------------------------------------------------- the model's layout, from the .bc
+
+MET = ("Air Temperature", "Humidity", "Short Wave", "Cloudiness", "Wind Speed", "Barometric Pressure")
+
+
+@dataclass
+class Layout:
+    """Water quality cells, boundaries and met datasets, as the .bc lists them."""
+    face_loc: list[tuple[str, str, str]]     # (river, reach, RS) of each face
+    cell_faces: list[tuple[int, int]]        # (upstream face, downstream face), 1-based
+    boundaries: list[tuple[str, str]]        # (constituent, location label) of each boundary series, in order
+    met_names: list[str]                     # met dataset names
+
+    @property
+    def n_cells(self) -> int:
+        return len(self.cell_faces)
+
+
+def layout(b: Bc) -> Layout:
+    ls = b.lines
+    i = ls.index("WQ Faces and Cells")
+    n = int(ls[i + 1])
+    head = ls[i + 2]
+    cols = [head.index(k) for k in ("River", "Reach", "RS", "FUpCell")]
+    faces = []
+    for l in ls[i + 3:i + 3 + n]:
+        faces.append((l[cols[0]:cols[1]].strip(), l[cols[1]:cols[2]].strip(), l[cols[2]:cols[3]].strip()))
+    j = ls.index("WQ Cell")
+    m = int(ls[j + 1])
+    cells = []
+    for l in ls[j + 3:j + 3 + m]:
+        _, up, dn = (int(x) for x in l.split()[:3])
+        cells.append((up, dn))
+    k0, k1 = ls.index("Boundary Conditions"), ls.index("Lateral Boundary Conditions")
+    bnds = [tuple(s.label.split(" at: ", 1)) for s in b.series() if k0 < s.count_line < k1 and " at: " in s.label]
+    m0 = ls.index("Meteorological Datasets")
+    nm = int(ls[m0 + 1])
+    met_names, k = [], m0 + 2
+    for _ in range(nm):
+        met_names.append(ls[k].strip())
+        k = next(q for q in range(k + 1, len(ls)) if ls[q] == MET[-1]) + 1
+        k = next(q for q in range(k, len(ls)) if not _INT.match(ls[q]) and not _is_pairs(ls[q]))
+    return Layout(faces, cells, bnds, met_names)
+
+
+def met_series(b: Bc) -> list[dict[str, Series]]:
+    """Per met dataset, its six series by name."""
+    m0 = b.lines.index("Meteorological Datasets")
+    found = [s for s in b.series() if s.count_line > m0 and s.label in MET]
+    if len(found) % len(MET):
+        raise ValueError(f".bc met data: {len(found)} series, not a multiple of {len(MET)}")
+    return [{s.label: s for s in found[k:k + len(MET)]} for k in range(0, len(found), len(MET))]
+
+
+# ---------------------------------------------------------------- windows
+
+# the .bc's met series: (BMI input name, units, factor from .bc units to SI). An SI .bc holds deg C, mb and W m-2;
+# humidity is the vapour pressure Ras.exe works out from the .w## file's humidity, whatever units it was given in.
+MET_INPUTS = {
+    "Air Temperature": ("atmosphere_bottom_air__temperature", "deg_C", 1.0),
+    "Humidity": ("atmosphere_bottom_air_water~vapor__partial_pressure", "Pa", 100.0),
+    "Short Wave": ("land_surface_radiation~incoming~shortwave__energy_flux", "W m-2", 1.0),
+    "Cloudiness": ("atmosphere__cloud_cover_fraction", "1", 1.0),
+    "Wind Speed": ("atmosphere_bottom_air_flow__speed", "m s-1", 1.0),
+    "Barometric Pressure": ("atmosphere_bottom_air__pressure", "Pa", 100.0),
+}
+TEMPERATURE = "Water Temperature"
+
+
+class WqWindows:
+    """Water quality run window by window on the hydraulics of each window, chained through the engine's restarts.
+
+    ``template`` is Ras.exe's ``.bc##`` for the plan over its full simulation. Each window is written from it:
+    the run times (one fixed step past the window's end, restart half a step before it, so the restart is the
+    state at the window's end), the initial conditions (from the previous window's restart; the first window keeps
+    the template's), the series shifted to the window's start, and any held inputs.
+    """
+
+    def __init__(self, template: Path, project: str, plan: str, geom: str, folder: Path, engine: WqEngine,
+                 step: float | None = None):
+        self.template = Bc.read(template)
+        self.fixes = self.template.fix()
+        if self.template.get("SI Units").upper() != "T":
+            raise NotImplementedError(f"{Path(template).name}: water quality in U.S. customary units isn't "
+                                      "supported yet (the .bc's units haven't been checked against HEC-RAS)")
+        self.project, self.plan, self.geom = project, plan, geom
+        self.folder, self.engine = Path(folder), engine
+        self.layout = layout(self.template)
+        self.names = self.template.constituents()
+        self.step = float(step if step is not None else self.template.get("Max time step(sec)"))
+        if self.step <= 0 or 86400 % self.step:
+            raise ValueError(f"water quality step {self.step} s: must divide a day")
+        self.state: np.ndarray | None = None
+        self.state_start = np.column_stack([self.template.initial()[n] for n in self.names])
+        # held inputs: boundary series (index in layout.boundaries) and met (dataset, series name) -> .bc value
+        self.held_bnd = np.full(len(self.layout.boundaries), np.nan)
+        self.held_met = {(k, m): np.nan for k in range(len(self.layout.met_names)) for m in MET}
+        self.steps: list[tuple[float, float]] = []
+        self._last_row: dict[str, np.ndarray] = {}
+
+    @property
+    def hdf(self) -> str:
+        return f"{self.project}.p{self.plan}.hdf"
+
+    @property
+    def restart(self) -> str:
+        return f"{self.project}.p{self.plan}.wqrst"
+
+    def value_at_start(self, label: str) -> float:
+        s = next(x for x in self.template.series() if x.label == label)
+        return float(s.pairs(self.template.lines)[0][1])
+
+    def run(self, start: datetime, end: datetime, hydraulics: Path, xs_tables: Path) -> np.ndarray:
+        """One window on hydraulics computed for exactly [start, end]; returns the state at end (cells x
+        constituents) and keeps it for the next window."""
+        days = (end - start).total_seconds() / 86400
+        b = self.template.copy()
+        b.window(start, days, self.step, hydro_start=start)
+        b.set_file("Hydrodynamics File", self.hdf)
+        b.set_file("XS Property Tables File", xs_tables.name)
+        b.set_restart_name(self.restart)
+        if self.state is not None:
+            b.set_initial(self.names, self.state)
+        last = days + 2 * self.step / 86400
+        bnd = {f"{c} at: {loc}": v for (c, loc), v in zip(self.layout.boundaries, self.held_bnd)}
+        for label, v in bnd.items():
+            if not np.isnan(v):
+                s = next(x for x in b.series() if x.label == label)
+                b.set_series(s, [(0.0, v), (last, v)])
+        for (k, m), v in self.held_met.items():
+            if not np.isnan(v):
+                b.set_series(met_series(b)[k][m], [(0.0, v), (last, v)])
+
+        f = self.folder
+        if f.exists():
+            shutil.rmtree(f)
+        f.mkdir(parents=True)
+        b.write(f / f"{self.project}.bc{self.plan}")
+        shutil.copy2(hydraulics, f / self.hdf)
+        self._carry_start(f / self.hdf)
+        if xs_tables.exists():   # steady hydraulics' property tables; unsteady runs read the plan HDF
+            shutil.copy2(xs_tables, f / xs_tables.name)
+        self.engine.run(f, self.hdf)
+        lo, hi = step_range(f / f"{self.project}.wq_msg{self.plan}")
+        self.steps.append((lo, hi))
+        if abs(lo - self.step) > 1e-6 or abs(hi - self.step) > 1e-6:
+            raise WqEngineError(f"water quality steps ran {lo:g}-{hi:g} s, not a fixed {self.step:g} s (the "
+                                "Courant limit cut them): the restart would not fall on the window's end. Use a "
+                                "smaller step.")
+        names, st = read_restart(f / self.restart)
+        if names != self.names:
+            raise WqEngineError(f"restart constituents {names} differ from the .bc's {self.names}")
+        if st.shape[0] != self.layout.n_cells:
+            raise WqEngineError(f"restart has {st.shape[0]} cells, the .bc {self.layout.n_cells}")
+        self.state = st
+        return st
+
+    def _carry_start(self, hdf: Path) -> None:
+        """Give a restarted window's first output row the previous window's last: the same instant.
+
+        HEC-RAS starts a window from its restart file with water surface and flow, but writes the first row's
+        lateral flows and velocities as not yet computed (lateral flow 0 where the unbroken run has the inflow).
+        The water quality engine reads that row, so it is taken from the window that ended there. Cumulative
+        series count from each run's start and are left alone.
+        """
+        with h5py.File(hdf, "r+") as h:
+            ts = h[TS]
+            n = len(ts["Time"])
+            names: list[str] = []
+            ts.visititems(lambda k, o: names.append(k) if isinstance(o, h5py.Dataset) and o.ndim >= 1
+                          and o.shape[0] == n and o.dtype.kind == "f" and k.split("/")[-1] not in ("Time", "Time Step")
+                          and "Cumulative" not in k else None)
+            for k in names:
+                if k in self._last_row and ts[k].shape[1:] == self._last_row[k].shape:
+                    ts[k][0] = self._last_row[k]
+            self._last_row = {k: ts[k][-1].copy() for k in names}
