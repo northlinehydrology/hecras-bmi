@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.9.0 (2026-12-12)
 
 - **Saving and restarting.** `HecRasBmi.save_state(folder)` saves a run after any update, and
   `HecRasBmi.load_state(folder)`, after `initialize` and before the first update, continues it in another process
