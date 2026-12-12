@@ -44,6 +44,8 @@ RAIN_DEPTH = "cell_water__precipitation_depth"
 INFIL_DEPTH = "cell_water__infiltration_depth"
 WQ_TEMP = "channel_water__temperature"
 WQ_BND_TEMP = "boundary_water__temperature"
+WQ_VOL = "channel_water__volume"
+WQ_AREA = "channel_water_surface__area"
 
 # boundary kind -> its input variable and units; held values are kept in the model's units as HEC-RAS reads them
 _KINDS = {"flow": (INPUT_FLOW, "m3 s-1"), "stage": (INPUT_STAGE, "m"), "gate": (INPUT_GATE, "m"),
@@ -104,7 +106,11 @@ class HecRasBmi(Bmi):
         step = 600                      # fixed computation step, seconds; default the .bc's maximum step
         kinetics = "win/BaldEagle.p01.hdf"   # that Windows run's plan HDF, if the preprocessed plan lacks the
                                         # water quality kinetics (Event Conditions/Water Quality)
-        keep_wq = false                 # keep each window's cell output (.wq##.hdf) in run_dir/wq_results
+        keep_wq = false                 # keep each window's cell output (.wq##.hdf, .wq##, .wq_msg##) in
+                                        # run_dir/wq_results
+        pathways = ["q_net"]            # kinetics pathways the engine writes (the energy budget's heat terms)
+        summary = false                 # the engine's water continuity summary, each step
+        output_every_step = false       # the engine's output at every computation step, not the .bc's interval
         runner = "auto"                 # native (Windows) or parallels (a Parallels Windows VM, from macOS)
         exe = "C:/Program Files (x86)/HEC/HEC-RAS/7.0.1/x64/RasWaterQuality.exe"   # default: this
         vm = "Windows 11"               # Parallels VM name
@@ -217,13 +223,28 @@ class HecRasBmi(Bmi):
         eng = WQ.WqEngine(c.get("exe", WQ.WqEngine.DEFAULT_EXE), c.get("runner", "auto"), c.get("vm", "Windows 11"),
                           c.get("share_host"), c.get("share_guest", r"\\psf\Home"))
         kin = (base / c["kinetics"]).resolve() if "kinetics" in c else None
-        keep = c.get("keep_wq", False)
-        if not isinstance(keep, bool):
-            raise ValueError(f"keep_wq must be true or false, not {keep!r}")
+        flags = {k: c.get(k, False) for k in ("keep_wq", "summary", "output_every_step")}
+        for k, v in flags.items():
+            if not isinstance(v, bool):
+                raise ValueError(f"{k} must be true or false, not {v!r}")
+        paths = c.get("pathways", [])
+        if not isinstance(paths, list) or not all(isinstance(x, str) for x in paths):
+            raise ValueError(f"pathways must be a list of pathway names, such as [\"q_net\"], not {paths!r}")
         w = WQ.WqWindows(bc, self.project, self.plan, self.geom, self.run_dir / "wq", eng, c.get("step"), kin,
-                         self.run_dir / "wq_results" if keep else None)
+                         self.run_dir / "wq_results" if flags["keep_wq"] else None, paths, flags["summary"],
+                         flags["output_every_step"])
         if self._step % w.step:
             raise ValueError(f"time_step {self._step} s is not a whole number of water quality steps ({w.step} s)")
+        if paths:       # checked now where the kinetics are at hand (each window sets them again)
+            for f in (self._source, kin):
+                if f is not None and f.exists():
+                    have = WQ.pathway_names(f)
+                    if have is not None:
+                        missing = [x for x in paths if x not in have]
+                        if missing:
+                            raise ValueError(f"no pathway {missing} in the plan's selected kinetics; it has "
+                                             f"{sorted(have)}")
+                        break
         self._lat_of = self._wq_laterals(w)
         return w
 
@@ -353,6 +374,9 @@ class HecRasBmi(Bmi):
         g.append(_Grid("points", ids, cx, cy))
         if WQ.TEMPERATURE in w.names:
             v[WQ_TEMP] = _Var(k, "deg_C", w.state_start[:, w.names.index(WQ.TEMPERATURE)].copy())
+        # the engine's own cell volume and surface area at the window's end, from its binary output
+        v[WQ_VOL] = _Var(k, "m3", np.full(L.n_cells, np.nan))
+        v[WQ_AREA] = _Var(k, "m2", np.full(L.n_cells, np.nan))
         # temperature boundaries: upstream ends and lateral inflows (a lateral at a temperature is a heat source)
         self._wq_bnd = [i for i, (c, _) in enumerate(L.boundaries) if c == WQ.TEMPERATURE]
         if self._wq_bnd:
@@ -432,6 +456,12 @@ class HecRasBmi(Bmi):
 
         ``window`` indexes ``self.windows``: the last window by default; earlier ones need ``keep_wq = true``.
         """
+        w, path = self._wq_window(window, "hdf")
+        times, values = self._wq.series(w["start"], w["end"], constituent, path)
+        return self._seconds(times), values
+
+    def _wq_window(self, window: int, kind: str) -> tuple[dict, Path | None]:
+        """A window and its kept file of ``kind`` (None: the run folder's, the last window's)."""
         self._check_open()
         if self._wq is None:
             raise ValueError("no water quality: add [water_quality] to the configuration")
@@ -439,18 +469,63 @@ class HecRasBmi(Bmi):
             raise ValueError("no window has run yet: call update() first")
         w = self.windows[window]
         if "wq_results" in w:
-            path = w["wq_results"]
-        elif w is self.windows[-1]:
-            path = None
-        else:
-            raise ValueError("only the last window's water quality output is kept: set keep_wq = true in "
-                             "[water_quality] to read earlier windows")
-        times, values = self._wq.series(w["start"], w["end"], constituent, path)
-        return np.array([(t - self.start_datetime).total_seconds() for t in times]), values
+            return w, w["wq_results"].with_name(self._wq.kept_name(w["start"], kind))
+        if w is self.windows[-1]:
+            return w, None
+        raise ValueError("only the last window's water quality output is kept: set keep_wq = true in "
+                         "[water_quality] to read earlier windows")
 
-    def _read_wq(self, state: np.ndarray) -> None:
+    def _seconds(self, times: list[datetime]) -> np.ndarray:
+        return np.array([(t - self.start_datetime).total_seconds() for t in times])
+
+    def wq_hydraulics(self, window: int = -1) -> tuple[np.ndarray, dict[str, np.ndarray]]:
+        """A window's hydraulics in the water quality engine, at every output time: (times, values).
+
+        ``values`` holds ``volume`` (m3), ``surface_area`` (m2), ``flow`` (m3 s-1) and ``depth`` (m), each
+        ``[time, cell]`` in the cells' order of ``channel_water__temperature``'s grid, from the engine's binary
+        output (``.wq##``) in single precision. They are the engine's own: HEC-RAS 7.0.1's engine takes a cell's
+        length as its upstream cross section's ZSTRT, not the reach length, so its volume and surface area differ
+        from the geometry's (docs/water-quality.md). ``times`` as in ``wq_series``: seconds since the plan's
+        start, after the window's start up to and including its end. With ``output_every_step``, every step."""
+        w, path = self._wq_window(window, "output")
+        o = self._wq.outputs(w["start"], w["end"], path)
+        return self._seconds(o.times()), WQ.hydraulics(o)
+
+    def wq_pathways(self, window: int = -1) -> tuple[np.ndarray, dict[str, np.ndarray]]:
+        """A window's kinetics pathways (``pathways`` in [water_quality]) at every output time: (times, values).
+
+        ``values[name][time, cell]`` as the engine writes them. The energy budget's heat terms ``q_net``,
+        ``q_solar0``, ``q_longwave_down``, ``q_longwave_up``, ``q_latent`` and ``q_sensible`` are in W m-2,
+        positive into the water; ``q_net`` is the sum of the other five (docs/water-quality.md). Times as in
+        ``wq_hydraulics``."""
+        if not self._wq.pathways:
+            raise ValueError("no pathways: name them in [water_quality] (pathways = [\"q_net\", ...])")
+        w, path = self._wq_window(window, "output")
+        o = self._wq.outputs(w["start"], w["end"], path)
+        return self._seconds(o.times()), WQ.pathways(o, self._wq.pathways)
+
+    def wq_summary(self, window: int = -1) -> tuple[np.ndarray, dict[str, np.ndarray]]:
+        """A window's water continuity summary from the engine (``summary = true``), one row per computation
+        step: (times, columns), columns in m3 (``wq.read_summary``): ``cells``, ``reach_in``, ``reach_out``,
+        ``lateral_in``, ``lateral_out``, ``error``. Times as in ``wq_series``."""
+        w, path = self._wq_window(window, "messages")
+        times, cols = self._wq.summaries(w["start"], w["end"], path)
+        return self._seconds(times), cols
+
+    def _read_wq(self, state: np.ndarray, end: datetime) -> None:
         if WQ_TEMP in self._vars:
             self._vars[WQ_TEMP].value[:] = state[:, self._wq.names.index(WQ.TEMPERATURE)]
+        vol, area = self._vars[WQ_VOL].value, self._vars[WQ_AREA].value
+        vol[:], area[:] = np.nan, np.nan
+        try:
+            o = WQ.read_output(self._wq.binary, self._wq.layout) if self._wq.binary.exists() else None
+        except NotImplementedError:      # storage areas in the output: not read yet; volume and area stay NaN
+            o = None
+        if o is not None:
+            at = np.flatnonzero(np.abs(o.days * 86400 - (end - o.start).total_seconds()) < 0.5)
+            if at.size:     # no row at the window's end (an output interval that misses it): NaN
+                h = WQ.hydraulics(o)
+                vol[:], area[:] = h["volume"][at[0]], h["surface_area"][at[0]]
 
     def _gate_points(self, items: list[Boundary]):
         """A gate is named and placed by its structure: 'Inline Structures/Bald Eagle Loc Hav 81500/Gate #1'."""
@@ -517,7 +592,7 @@ class HecRasBmi(Bmi):
                 raise ValueError(f"update_until: window {t1 - t0} s isn't a whole number of water quality steps "
                                  f"({self._wq.step} s)")
             t = time.time()
-            self._read_wq(self._wq.run(start, end, self._tmp, self.run_dir / f"{self.project}.c{self.geom}"))
+            self._read_wq(self._wq.run(start, end, self._tmp, self.run_dir / f"{self.project}.c{self.geom}"), end)
             window_wq = round(time.time() - t, 3)
         self._restart = rst_name(self.project, self.plan, end)
         window = {"start": start, "end": end, "seconds": round(seconds, 3)}
