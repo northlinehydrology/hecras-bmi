@@ -331,3 +331,23 @@ def test_si_plan_bc_must_agree_with_the_b(tmp_path):
     b.write(tmp_path / "bad.bc02")
     with pytest.raises(ValueError, match="other water than the hydraulics"):
         _wq_bmi(tmp_path, tmp_path / "bad.bc02")
+
+
+def test_negative_flow_only_on_laterals(make_bmi):
+    """A withdrawal is a negative flow on a point or uniform lateral inflow; an upstream end can't take one (it would
+    draw through the model's door, not from a reach). Laterals keep their sign in the .b##, as HEC-RAS takes it."""
+    m = make_bmi("nutrient-si")
+    ids = m.object_ids(m.get_var_grid(QB))
+    with pytest.raises(ValueError, match="not a lateral inflow"):
+        m.set_value_at_indices(QB, np.array([0]), np.array([-0.1]))
+    with pytest.raises(ValueError, match="not a lateral inflow"):
+        m.set_value(QB, np.array([-0.1, 1.0, 1.0, -1.0, 0.5]))
+    assert m.get_value_ptr(QB)[0] == pytest.approx(0.75, rel=2e-5)   # nothing held from the refused calls
+    m.set_value_at_indices(QB, np.array([1, 3, 4]), np.array([-0.05, -2.5, -0.0429644]))
+    assert m.get_value_ptr(QB)[[1, 3, 4]] == pytest.approx([-0.05, -2.5, -0.0429644], rel=1e-5)
+    m.update()
+    xs, _ = _results(m)
+    xids = m.object_ids(m.get_var_grid(WS))
+    assert xs["Flow Lateral"][xids.index("Chester Creek/Upstream Reach/8.5")] == pytest.approx(-0.0429644, rel=1e-5)
+    assert m.get_value_ptr(B_VOL + "_last_update")[4] == pytest.approx(-0.0429644 * DAY, rel=1e-5)
+    assert ids[0].endswith("RS: 13.6")

@@ -791,6 +791,13 @@ class HecRasBmi(Bmi):
         kind = next(k for k, (n, _) in _KINDS.items() if n == name)
         if kind == "gate" and np.any(src < 0):
             raise ValueError(f"{name}: gate openings must be at least 0")
+        if kind == "flow":
+            for i, q in zip(inds, src):
+                b = self._bnd[kind][i]
+                if q < 0 and not b.lateral:
+                    raise ValueError(f"{name}: {b.id} is a model's inflow (an upstream end, an internal hydrograph or "
+                                     f"a 2D line), not a lateral inflow, and can't take a negative flow ({q:g} m3 s-1): "
+                                     "a withdrawal is a negative flow on a point or uniform lateral inflow")
         for i, q in zip(inds, src):
             b = self._bnd[kind][i]
             model = q / b.si                         # in the units the engine reads: the .b##'s are U.S. customary

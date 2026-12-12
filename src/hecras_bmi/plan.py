@@ -448,6 +448,8 @@ def _patch_rain(h: h5py.File, w: Window, src: h5py.Group) -> None:
 FLOW_KINDS = ("Upstream Flow Hydrograph", "Flow Hydrograph", "Lateral Inflow Hydrograph", "Lateral Inflow Time Series",
               "Uniform Lateral Inflow")
 
+_LATERAL = re.compile(r"^(Uniform )?Lateral Inflow")
+
 # plan-HDF boundary groups by the kind of series they hold
 _HDF_KIND = {"Flow Hydrographs": "flow", "Lateral Inflow Hydrographs": "flow", "Uniform Lateral Inflow Hydrographs": "flow",
              "Stage Hydrographs": "stage", "Ground Water Inflows": "groundwater"}
@@ -482,6 +484,11 @@ class Boundary:
     kind: str = "flow"
     si: float = 1.0
     hdf_si: float = 1.0
+
+    @property
+    def lateral(self) -> bool:
+        """A point or uniform lateral inflow (a .b## ``Lateral Inflow`` or ``Uniform Lateral Inflow`` series)."""
+        return bool(self.b_header and _LATERAL.match(self.b_header.strip()))
 
     @property
     def id(self) -> str:
