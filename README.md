@@ -151,22 +151,34 @@ and start again:
 m.save_state("saved")       # after an update, and after setting the next update's inputs if wanted
 ...
 n = HecRasBmi()
-n.initialize("model.toml")  # the same model: the same files and settings
+n.initialize("model.toml")  # the same model: the same files and settings, or the plan staged again to a later end
 n.load_state("saved")       # after initialize, before the first update
 n.update()                  # continues as the saved model would have, bit for bit
 ```
 
-- `save_state(folder)` writes `manifest.json` (the model's files by SHA-256: the plan, `.b##`, geometry, the
-  `.bc##` and kinetics with water quality, and HEC's `RasUnsteady`; the settings that change a result; the
-  variables and grids; the time, each window so far and the held inputs), `values.npz` (every variable's values,
+- `save_state(folder)` writes `manifest.json` (the geometry `.x##` and `.c##`, the kinetics with water quality and
+  HEC's `RasUnsteady` by SHA-256; the plan HDF, `.b##` and, with water quality, `.bc##` by content, below; the
+  settings that change a result; the variables and grids; the time, each window so far and the held inputs),
+  `values.npz` (the plan's boundary series up to its end, every variable's values,
   running totals among them, the held values, series set for the next update, each window's boundary series, the
   water quality state in float64 as the engine's restart holds it, and the last hydraulic row the water quality
   carries into the next window), HEC-RAS's restart file from the last update's end, and with water quality the last
   window's output, so `wq_series` and the rest read the last window after a load. A folder it wrote before is
   replaced; any other must be empty or not exist.
-- `load_state(folder)` refuses a model that isn't the one saved, naming what differs: another file, engine,
-  start or end, `time_step`, `threads`, the water quality's step, `cell_length`, pathways, summary, output or
-  engine, or other variables. It must come after `initialize` and before the first update.
+- `load_state(folder)` refuses a model that isn't the one saved, naming what differs: another geometry, kinetics or
+  engine, another start, `time_step`, `threads`, water quality step, `cell_length`, pathways, summary, output or
+  engine, other variables, or an earlier end. It must come after `initialize` and before the first update.
+- **A later end** (0.10.0): a run saved under a plan can go on under the same plan staged again (Ras.exe run on the
+  same project) with only its end later, to run past the old end. The plan HDF, `.b##` and `.bc##` are compared by
+  content: a fingerprint (SHA-256) of everything in each but the end (`Simulation End Time` and `Time Window`,
+  `End Date/Time`, `Sim End`), the boundary series (and the gate groups' longest count), and two attributes Ras.exe writes whenever it processes a plan
+  (`Event Conditions/Date Processed`, the plan's `Project Filename`); and every boundary series over the saved
+  plan's span, point for point, as the files hold them (a constant Ras.exe writes as a point at each end of the plan
+  may run on past the old end). Anything else that differs is refused, named. Continued under the later end, the
+  run is bit-identical to the same run unbroken on the later plan. With water quality, save before the old plan's
+  last window: the engine reads boundary series past a window's end, and in that window the old plan's stop, so a
+  run saved at the old end can differ from the later plan's run (by up to 0.0018 C on the Nutrient Example;
+  `docs/restart-tests.md`, "A later end"). A state saved by 0.9.x still loads, with every file byte for byte.
 - Inputs held with `set_value` stay held, and a series set with `set_series` before saving runs in the next update
   after loading.
 - Earlier windows' kept files (`keep_results`, `keep_wq`) stay where they were written; initializing a model in the
@@ -337,7 +349,8 @@ set through the BMI against the study's own plan with it (the study's staged pla
 `scripts/wq_lateral_signs_test.py` tests withdrawals on a lateral, and `scripts/wq_cell_length_test.py` runs a plan
 with `cell_length` "engine" and "channel" and checks the second's volumes (the VM). `scripts/wq_series_test.py` gives flows and temperatures as series through both engines and checks them against
 the same values held (the VM). `scripts/save_state_test.py` saves a run and loads it in a new process, against the
-same run unbroken (the Linux engine; with `--wq`, the VM). `tools/wq_cell_length_probe.py`
+same run unbroken (the Linux engine; with `--wq`, the VM), and with `--later` loads it under the plan staged to a
+later end. `tools/wq_cell_length_probe.py`
 has Windows HEC-RAS preprocess HEC's Nutrient Example with its lengths and datum changed, to see which length the
 engine takes.
 

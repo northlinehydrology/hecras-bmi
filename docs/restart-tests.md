@@ -190,6 +190,64 @@ same byte for byte. The hydraulic row the water quality carries into the next wi
 saved: loaded without it (a check that the test sees it), the SI Nutrient run's water temperature series in the
 first window after the load differed from the unbroken run's by up to 0.56 C, and the state at its end by 0.003 C.
 
+## A later end (Dec 12, 2026)
+
+0.10.0 lets `load_state` continue a run under the same plan staged again with a later end. Each model was run twice
+by Windows HEC-RAS 7.0.1 (`Ras.exe -c` on a copy of the project with only the plan's `Simulation Date` end changed)
+and staged; nothing else was edited.
+
+**What differs between the two stagings.** Only the end (the plan HDF's `Simulation End Time` and `Time Window`, the
+`.b##`'s `End Date/Time`, the `.bc##`'s `Sim End`), the boundary series that run to it (the `.b##`'s, the plan HDF's
+under `Event Conditions/Unsteady/Boundary Conditions` with their `End Date`, the `.bc##`'s), and two attributes
+Ras.exe writes whenever it processes a plan: `Event Conditions/Date Processed` and the plan's `Project Filename` (the
+folder it ran in). The geometry `.x##` is the same bytes. `load_state` compares exactly that: fingerprints of
+everything else, and the series over the saved plan's span point for point (`hecras_bmi.state`).
+
+**The test** (`scripts/save_state_test.py --later`): the windows of the shorter plan unbroken; the same, saved after
+`--save-after` windows (with the inputs of the next window set, as in "Saved runs"), or at its end; in a new process,
+`load_state` under the longer plan and every window to its end; and every window of the longer plan unbroken. Compared
+with tolerance 0 as in "Saved runs".
+
+| Model (shorter plan / longer plan) | Water quality | Saved after | Datasets compared | Against the longer plan unbroken | Against the shorter plan unbroken, over its span |
+|---|---|---|---|---|---|
+| Nutrient Example (`nutrient-early`, 2 days / `nutrient-late`, 4) | off | 1 day | 568 | bit-identical | bit-identical |
+| Nutrient Example | off | 2 days (the old end) | 284 | bit-identical | bit-identical |
+| Nutrient Example, 600 s steps, VM | `cell_length` "engine" | 1 day | 824 | bit-identical | bit-identical but the window ending at the old end (below) |
+| Nutrient Example, 600 s steps, VM | `cell_length` "channel" | 1 day | 824 | bit-identical | bit-identical but the window ending at the old end |
+| Nutrient Example, 600 s steps, VM | `cell_length` "engine" | 2 days (the old end) | 412 | up to 0.00099 C after the load (below) | bit-identical |
+| Nutrient Example, 600 s steps, VM | `cell_length` "channel" | 2 days (the old end) | 412 | up to 0.0018 C after the load | bit-identical |
+| Bald Eagle 1D, a gate held (3 days / 6 days 5 hours) | off | 1 day | 1470 | bit-identical | bit-identical |
+| Bald Eagle 1D | off | 3 days (the old end) | 630 | bit-identical | bit-identical |
+| Saline-Raisin plan 01 (3 days / 7) | off | 1 day | 1248 | bit-identical | bit-identical |
+| Saline-Raisin plan 01 | off | 3 days (the old end) | 624 | bit-identical | bit-identical |
+| Saline-Raisin plan 01, 60 s steps, VM | `cell_length` "engine" | 2 days | 1728 | bit-identical | bit-identical |
+| Saline-Raisin plan 01, 60 s steps, VM | `cell_length` "channel" | 2 days | 1728 | bit-identical | bit-identical |
+| Saline-Raisin plan 01, 60 s steps, VM | `cell_length` "engine" | 3 days (the old end) | 1152 | bit-identical | bit-identical |
+| Saline-Raisin plan 01, 60 s steps, VM | `cell_length` "channel" | 3 days (the old end) | 1152 | bit-identical | bit-identical |
+
+Bald Eagle's `.b01` also carries, in the gate groups' header, the count of its longest gate series, which the later
+end changes; it is left out of the fingerprint with the series. The two Nutrient stagings are in
+`tests/data/models` and CI runs the test on them (water quality off), with the refusals: an earlier end, a series
+changed inside the saved span, a changed `.b##` line and a changed plan HDF dataset.
+
+**With water quality, the window that ends at the old end (Nutrient).** Against the shorter plan's own unbroken
+run, that one window differs: the last 30 minutes of its output (22 Aug 2000 23:30 to 23 Aug 00:00) and its state at
+the end, the nutrients and algae only (up to 0.026 mg/L algae at the upstream boundary, 0.0003 mg/L dissolved
+oxygen), water temperature the same. The water quality engine reads the boundary series past the end of the window
+it runs, and the shorter plan's `.bc##` series stop at its end while the longer plan's go on (within one plan every
+window but the last has the series past its end, which is why windows match the run unbroken there). So:
+
+- saved before the old end, a run continued under the later end is bit-identical to the run unbroken on the later
+  plan, every window;
+- saved at the old end, it carries the shorter plan's last window, which had no series past its end: the continued
+  run then differs from the run unbroken on the later plan, by up to 0.00099 C ("engine") and 0.0018 C ("channel")
+  in water temperature after the load.
+
+On Saline the window ending at the old end was the same in both plans, and a run saved there continued
+bit-identical: which series the engine reads past a window's end, and how far, is not known. To run past a plan's
+end with water quality, save before the last window, or stage the longer plan from the start. The hydraulics don't
+read past a window's end: without water quality every case is bit-identical to the later plan's run.
+
 ## Open questions
 
 - Why a 2D inflow line's per-face split changes on restart, and whether more cores behave as well.
@@ -197,4 +255,7 @@ first window after the load differed from the unbroken run's by up to 0.56 C, an
 - Whether the step-clock rule holds for `.b##` series (1D boundaries), and on other HEC-RAS versions.
 - The rain probe's 2D area goes unstable on a restart at 1 hour, just as its inflow enters the mesh (at 6 hours it
   restarts exactly); whether the full Bald Eagle model does the same.
+- Which `.bc##` series the water quality engine reads past a window's end, and how far (a later end, Nutrient).
+- A later end with gridded rain or other event data beyond the boundary series (refused: they are in the plan HDF's
+  fingerprint), and with 2D areas.
 - The VM's Windows `RASGeomPreprocess.exe` failure (a missing DLL, probably a runtime library).

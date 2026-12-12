@@ -591,7 +591,8 @@ def test_save_state_and_load_state_refuse(make_bmi, tmp_path):
         make_bmi("baldeagle-1d").load_state(tmp_path / "other")
     with pytest.raises(ValueError, match="time_step 86400.0 saved, 3600.0 here"):
         make_bmi("baldeagle-1d", time_step=3600.0).load_state(saved)
-    with pytest.raises(ValueError, match="the plan file differs.*the b file differs.*variables or their grids"):
+    with pytest.raises(ValueError, match="the x file differs.*the plan HDF differs.*the .b02 differs.*the plan ends "
+                                         "at 342000 s, before.*variables or their grids"):
         make_bmi("mixed-stage").load_state(saved)
     man = json.loads((saved / "manifest.json").read_text())
     (saved / "manifest.json").write_text(json.dumps({**man, "format": 99}))
@@ -619,3 +620,89 @@ def test_a_state_saved_before_the_first_update(make_bmi, tmp_path):
     b.update()
     assert _same_results(_all_results(a), _all_results(b))
     assert np.array_equal(a.boundary_series(QB, 0).values, b.boundary_series(QB, 0).values)
+
+
+# ------------------------------------------------------------------ a later end
+@pytest.mark.parametrize("save_after", [1, 2])
+def test_a_run_saved_under_an_earlier_end_continues_under_a_later_one(save_after, tmp_path):
+    """HEC's Nutrient Example staged twice by Ras.exe 7.0.1, ending after 2 days (nutrient-early) and after 4
+    (nutrient-late): a run saved under the earlier end after a day, or at that end, loads under the later one and
+    continues bit-identical to the run unbroken on either plan over the days they share, and to the run unbroken on
+    the later plan to its end (scripts/save_state_test.py --later)."""
+    import sys
+    from pathlib import Path
+    from conftest import ENGINE, _plan
+    early, late = _plan("nutrient-early"), _plan("nutrient-late")
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+    from save_state_test import main
+    assert main([str(early), "--windows", "2", "--save-after", str(save_after), "--later", str(late), "--later-windows", "4",
+                 "--work", str(tmp_path / "work"), "--engine", str(ENGINE)]) == 0
+
+
+def test_a_later_end_is_the_only_difference_load_state_allows(make_bmi, tmp_path):
+    """Saved under the later end, the earlier one is refused; a series that differs inside the saved plan's span, a
+    changed line in the .b## and a changed dataset in the plan HDF are refused, each named."""
+    import shutil
+    import h5py
+    from conftest import MODELS, _plan
+    late, early = _plan("nutrient-late"), _plan("nutrient-early")
+    m = make_bmi("nutrient-late")
+    m.update()
+    with pytest.raises(ValueError, match="the plan ends at 172800 s, before the saved plan's end, 345600 s"):
+        make_bmi("nutrient-early").load_state(m.save_state(tmp_path / "saved_late"))
+
+    e = make_bmi("nutrient-early")
+    e.update()
+    saved = e.save_state(tmp_path / "saved")
+    make_bmi("nutrient-late").load_state(saved)                   # the later end: taken
+
+    def variant(name: str, edit) -> str:
+        d = tmp_path / name
+        shutil.copytree(MODELS / "nutrient-late", d)
+        edit(d)
+        return name
+
+    def b_value(d):     # the upstream flow on day 1, inside the shared span
+        f = d / "WaterQualityExamp.b02"
+        f.write_text(f.read_text().replace("      24  26.486", "      24  26.487", 1))
+
+    def b_line(d):
+        f = d / "WaterQualityExamp.b02"
+        f.write_text(f.read_text().replace("Theta Simulation      =        1", "Theta Simulation      =      0.9", 1))
+
+    def hdf(d):
+        with h5py.File(d / late.name, "r+") as h:
+            x = h["Geometry/GeomPreprocess/XSEC Properties/ZSTRT"]
+            x[0] = x[0] + 1
+
+    for name, edit, msg in (("b_value", b_value, r"the boundary series b:Upstream Flow Hydrograph.* differs over the saved "
+                                                 r"plan's span, at 86400 s: 26.486 at 86400 s saved, 26.487"),
+                            ("b_line", b_line, r"the .b02 differs from the one saved with in more than its end"),
+                            ("hdf", hdf, r"the plan HDF differs from the one saved with in more than its end")):
+        d = variant(name, edit)
+        cfg = tmp_path / f"{name}.toml"
+        from conftest import ENGINE
+        cfg.write_text(f'plan = "{tmp_path / d / late.name}"\nengine = "{ENGINE}"\nrun_dir = "{tmp_path / ("run_" + name)}"\n')
+        from hecras_bmi import HecRasBmi
+        n = HecRasBmi()
+        n.initialize(str(cfg))
+        with pytest.raises(ValueError, match=msg):
+            n.load_state(saved)
+        n.finalize()
+    assert early.parent.name == "nutrient-early"
+
+
+def test_a_state_saved_by_0_9_still_loads(make_bmi, tmp_path):
+    """A format-1 state (hecras-bmi 0.9.x: every file by its SHA-256, the end included) loads under the same files,
+    and not under a later end."""
+    import json
+    e = make_bmi("nutrient-early")
+    e.update()
+    saved = e.save_state(tmp_path / "saved")
+    man = json.loads((saved / "manifest.json").read_text())
+    (saved / "manifest.json").write_text(json.dumps({**man, "format": 1, "model": e._identity_v1()}))
+    n = make_bmi("nutrient-early")
+    n.load_state(saved)
+    assert n.get_current_time() == 86400.0
+    with pytest.raises(ValueError, match="the plan file differs.*the b file differs.*end 172800.0 saved, 345600.0"):
+        make_bmi("nutrient-late").load_state(saved)

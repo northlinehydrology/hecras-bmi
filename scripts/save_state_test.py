@@ -2,6 +2,7 @@
 
     uv run python scripts/save_state_test.py <plan .p##.tmp.hdf> [--windows 3] [--save-after 1]
         [--time-step 86400] [--wq [--bc <.bc##>] [--step 600] [--cell-length engine] [--runner auto]]
+        [--later <the same plan staged with a later end> [--later-bc <its .bc##>] [--later-windows N]]
         [--work <folder; under home for the water quality engine's VM>] [--engine <HEC's Linux engine>]
 
 Three processes, each a fresh Python:
@@ -10,6 +11,16 @@ Three processes, each a fresh Python:
 - first: the windows before --save-after, then the inputs for the next window set (held values with set_value,
   and a series with set_series, not yet run), then save_state;
 - second: a new model in another run folder, load_state, then the rest of the windows.
+
+With --later (the same project staged again by Ras.exe with only the plan's end later), the second process loads
+the state under the later plan and runs --later-windows windows in all (default --windows), and a fourth process,
+unbroken-later, runs every window on the later plan unbroken. The second process is checked against unbroken-later
+over all of its windows, and against the unbroken run on the saved plan over its windows (the span the two plans
+share). With --wq, a window that ends at the saved plan's end is listed apart in that second check: the water quality
+engine reads the boundary series past a window's end, and the saved plan's stop there (docs/restart-tests.md).
+With --later, --save-after may equal --windows: the run saved at the saved plan's end. With --wq its state there is
+the saved plan's (that last window read no series past the end), so the windows after the load are listed apart
+against unbroken-later, with the largest water temperature difference.
 
 The inputs, the same in both runs: before window --save-after, the first flow boundary gets its own series 10%
 up and down as a series over the window (at the plan's output interval), the last flow boundary (the first if
@@ -35,6 +46,7 @@ import os
 import shutil
 import subprocess
 import sys
+from datetime import datetime
 from pathlib import Path
 
 import h5py
@@ -47,10 +59,12 @@ HELD = ("boundary_water_surface__elevation", "structure_gate__opening_height",
 
 def config(o, run_dir: Path, name: str) -> Path:
     toml = o.work / f"{name}.toml"
-    lines = [f'plan = "{o.plan}"', f'engine = "{o.engine}"', f'run_dir = "{run_dir}"',
+    later = o.later is not None and name in ("second", "unbroken_later")
+    plan, bc = (o.later, o.later_bc) if later else (o.plan, o.bc)
+    lines = [f'plan = "{plan}"', f'engine = "{o.engine}"', f'run_dir = "{run_dir}"',
              f"time_step = {o.time_step}", "keep_results = true"]
     if o.wq:
-        lines += ["[water_quality]", *([f'bc = "{o.bc}"'] if o.bc else []), *([f"step = {o.step}"] if o.step else []),
+        lines += ["[water_quality]", *([f'bc = "{bc}"'] if bc else []), *([f"step = {o.step}"] if o.step else []),
                   f'runner = "{o.runner}"', "keep_wq = true", "summary = true", f'cell_length = "{o.cell_length}"']
     toml.write_text("\n".join(lines) + "\n")
     return toml
@@ -125,10 +139,10 @@ def role(o) -> None:
         m.load_state(o.work / "saved")
         np.savez(out / "loaded.npz", **snapshot(m, o))
         first = o.save_after
-    last = o.save_after if o.role == "first" else o.windows
+    last = {"first": o.save_after, "unbroken": o.windows}.get(o.role, o.later_windows)
     files = {}
     for k in range(first, last):
-        if not (o.role == "second" and k == o.save_after):
+        if not (o.role == "second" and k == o.save_after and o.save_after < o.windows):
             apply(m, k, o)
         np.savez(out / f"pre{k}.npz", **snapshot(m, o))
         m.update()
@@ -136,7 +150,8 @@ def role(o) -> None:
         np.savez(out / f"post{k}.npz", **snapshot(m, o))
         files[k] = window_files(m, o, k)
     if o.role == "first":
-        apply(m, o.save_after, o)
+        if o.save_after < o.windows:      # at the saved plan's end there is no next window to set inputs for
+            apply(m, o.save_after, o)
         np.savez(out / "presave.npz", **snapshot(m, o))
         m.save_state(o.work / "saved")
     if m._restart:
@@ -176,6 +191,44 @@ def same_hdf(a: str, b: str, what: str) -> tuple[list[str], int]:
     return bad, len(x)
 
 
+def temperature_gap(U: Path, S: Path, n: int, last: int) -> float:
+    """The largest difference in water temperature (each window's series and its state at the end) between two
+    runs, windows n on."""
+    gap = 0.0
+    for k in range(n, last):
+        with np.load(U / f"post{k}.npz") as x, np.load(S / f"post{k}.npz") as y:
+            for key in ("wq.series.values", "var.channel_water__temperature"):
+                if key in x and key in y and x[key].shape == y[key].shape:
+                    gap = max(gap, float(np.nanmax(np.abs(x[key] - y[key]))))
+    return gap
+
+
+def compare(U: Path, S: Path, n: int, last: int, what: str, restart: bool = True) -> tuple[list[str], int]:
+    """Windows n to last - 1 of the run in S against the run in U: every variable, series and kept file; with
+    restart, the hydraulic restart file at the end."""
+    bad = []
+    fu, fs = json.loads((U / "files.json").read_text()), json.loads((S / "files.json").read_text())
+    counted = 0
+    for k in range(n, last):
+        bad += same_npz(U / f"post{k}.npz", S / f"post{k}.npz", f"{what}window {k}")
+        if k > n:
+            bad += same_npz(U / f"pre{k}.npz", S / f"pre{k}.npz", f"{what}before window {k}")
+        if (U / f"b{k}.txt").read_text() != (S / f"b{k}.txt").read_text():
+            bad.append(f"{what}window {k}: the .b## differs")
+        for kind, path in fu[str(k)].items():
+            other = fs[str(k)][kind]
+            if kind == "wq_output":
+                if Path(path).read_bytes() != Path(other).read_bytes():
+                    bad.append(f"{what}window {k}: the water quality binary output differs")
+                continue
+            b, c = same_hdf(path, other, f"{what}window {k} {kind}")
+            bad += b
+            counted += c
+    if restart and (U / "restart.rst").read_bytes() != (S / "restart.rst").read_bytes():
+        bad.append(f"{what}the hydraulic restart file at the end differs")
+    return bad, counted
+
+
 def main(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else list(argv)
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
@@ -190,13 +243,20 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--runner", default="auto")
     ap.add_argument("--work", type=Path, default=Path.home() / ".cache" / "hecras-bmi-save-state")
     ap.add_argument("--engine", default=os.environ.get("HECRAS_ENGINE", ""))
-    ap.add_argument("--role", choices=("unbroken", "first", "second"), help=argparse.SUPPRESS)
+    ap.add_argument("--later", type=Path)
+    ap.add_argument("--later-bc", type=Path)
+    ap.add_argument("--later-windows", type=int)
+    ap.add_argument("--role", choices=("unbroken", "first", "second", "unbroken_later"), help=argparse.SUPPRESS)
     o = ap.parse_args(argv)
     o.plan, o.work = o.plan.resolve(), o.work.resolve()
-    if o.bc:
-        o.bc = o.bc.resolve()
-    if not 1 <= o.save_after < o.windows:
-        ap.error("--save-after must be at least 1 and less than --windows")
+    for k in ("bc", "later", "later_bc"):
+        if getattr(o, k):
+            setattr(o, k, getattr(o, k).resolve())
+    o.later_windows = o.later_windows or o.windows
+    if not 1 <= o.save_after < o.windows + (o.later is not None):
+        ap.error("--save-after must be at least 1 and less than --windows (with --later, at most --windows)")
+    if o.later_windows < o.windows or (o.later is None and o.later_windows != o.windows):
+        ap.error("--later-windows: with --later, at least --windows")
     if o.role:
         role(o)
         return 0
@@ -204,41 +264,56 @@ def main(argv: list[str] | None = None) -> int:
         shutil.rmtree(o.work)
     o.work.mkdir(parents=True)
     args = [sys.executable, str(Path(__file__).resolve()), *argv]
-    for r in ("unbroken", "first", "second"):
+    roles = ("unbroken", "first", "second") + (("unbroken_later",) if o.later else ())
+    for r in roles:
         print(f"{r} ...", flush=True)
         subprocess.run([*args, "--role", r], check=True)
     U, F, S = (o.work / r for r in ("unbroken", "first", "second"))
     bad: list[str] = []
+    counted = 0
+    apart: list[str] = []
+    at_end = o.save_after == o.windows
+    if o.later:
+        # the loaded run, on the later plan, against the later plan unbroken over every window it ran
+        L = o.work / "unbroken_later"
+        b, counted = compare(L, S, o.save_after, o.later_windows, "against unbroken-later, ")
+        if at_end and o.wq and b:
+            apart += [f"saved at the saved plan's end: {x}" for x in b] + [
+                f"saved at the saved plan's end: largest water temperature difference after the load, "
+                f"{temperature_gap(L, S, o.save_after, o.later_windows):.3g} C"]
+            b = []
+        bad += b
     n = o.save_after
     # 1. the loaded model is the saved one
     bad += same_npz(F / "presave.npz", S / "loaded.npz", "after load_state, against the model saved")
-    bad += same_npz(U / f"pre{n}.npz", S / "loaded.npz", "after load_state, against the unbroken run")
-    # 2. every later window
-    fu, fs = json.loads((U / "files.json").read_text()), json.loads((S / "files.json").read_text())
-    counted = 0
-    for k in range(n, o.windows):
-        bad += same_npz(U / f"post{k}.npz", S / f"post{k}.npz", f"window {k}")
-        if k > n:
-            bad += same_npz(U / f"pre{k}.npz", S / f"pre{k}.npz", f"before window {k}")
-        if (U / f"b{k}.txt").read_text() != (S / f"b{k}.txt").read_text():
-            bad.append(f"window {k}: the .b## differs")
-        for kind, path in fu[str(k)].items():
-            other = fs[str(k)][kind]
-            if kind == "wq_output":
-                if Path(path).read_bytes() != Path(other).read_bytes():
-                    bad.append(f"window {k}: the water quality binary output differs")
-                continue
-            b, c = same_hdf(path, other, f"window {k} {kind}")
-            bad += b
-            counted += c
-    # 3. the hydraulic restart at the end
-    if (U / "restart.rst").read_bytes() != (S / "restart.rst").read_bytes():
-        bad.append("the hydraulic restart file at the end differs")
+    if not at_end:
+        bad += same_npz(U / f"pre{n}.npz", S / "loaded.npz", "after load_state, against the unbroken run")
+    # 2. every later window, and 3. the hydraulic restart at the end (of the saved plan's windows)
+    b, c = compare(U, S, n, o.windows, "", restart=o.later_windows == o.windows)
+    counted += c
+    if o.later and o.wq and not at_end:
+        import h5py
+        with h5py.File(o.plan) as h:
+            a = h["Plan Data/Plan Information"].attrs
+            t0, t1 = (datetime.strptime(a[k].decode().strip(), "%d%b%Y %H:%M:%S")
+                      for k in ("Simulation Start Time", "Simulation End Time"))
+        if abs((t1 - t0).total_seconds() - o.windows * o.time_step) < 1e-6:
+            last = f"window {o.windows - 1}"
+            here = [x for x in b if x.startswith((last + " ", last + ":"))]
+            apart += here
+            b = [x for x in b if x not in here]
+    bad += b
     print(f"{o.plan.name}: {o.windows} windows of {o.time_step:g} s, saved after {n}, water quality "
-          f"{'on (' + o.cell_length + ')' if o.wq else 'off'}")
+          f"{'on (' + o.cell_length + ')' if o.wq else 'off'}"
+          + (f"; loaded under {o.later} and run to window {o.later_windows}" if o.later else ""))
     print(f"compared: every variable, every boundary's series, {counted} HDF datasets byte for byte")
     for b in bad:
         print("  " + b)
+    if apart:
+        print(f"  apart ({len(apart)}): where the water quality engine read past a window's end at the saved plan's "
+              "end, where its series stop:")
+        for b in apart:
+            print("    " + b)
     print("PASS" if not bad else "FAIL")
     return 1 if bad else 0
 
