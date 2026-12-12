@@ -1,7 +1,8 @@
 # Water quality (water temperature)
 
-Status, Dec 12, 2026 (0.6.0): in the BMI, tested on HEC's Nutrient Example and the Saline-Raisin study's reach
-(below), with the engine's own cell hydraulics, heat terms and continuity summary readable, and withdrawals tested. What is marked **found** was read from HEC-RAS 7.0.1's
+Status, Dec 12, 2026 (0.7.0): in the BMI, tested on HEC's Nutrient Example and the Saline-Raisin study's reach
+(below), with the engine's own cell hydraulics, heat terms and continuity summary readable, withdrawals tested, and the engine's cell length correctable (opt in,
+`cell_length = "channel"`). What is marked **found** was read from HEC-RAS 7.0.1's
 own files and programs, or measured by running them.
 
 ## Why
@@ -127,21 +128,8 @@ from a driver, and gives back temperature in each water quality cell.
   `Depth` is its `Volume` over its `Surface Area`, and its `Top Width` the downstream face's.
 - **The engine's cell length is the cross section's `ZSTRT`, not the reach length.** The length in each cell's
   record, and the one its `Volume` and `Surface Area` use, is `Geometry/GeomPreprocess/XSEC Properties/ZSTRT` of the
-  cell's upstream cross section: the start elevation of that cross section's property tables (Saline: 215 to 247 m
-  against reach lengths mostly of 150 m, 1.39 to 4.40 times, 29,468 m in all against 18,750 m; Nutrient: about
-  1,676 m against 420 to 850 m). On Saline at the end of 25 Jun 2025 the engine held 326,101 m3 of water under
-  385,604 m2 of surface, where the same cells at their reach lengths hold 181,053 m3 under 230,705 m2. A cell's volume is
-  the mean of its two faces' flow areas times that number, and its surface area the mean of their top widths times
-  it, at every row (Saline, 117 of 126 cells within 0.1% at day 62.5, all but one within 2%; `test_saline_output_volumes_from_the_geometry`).
-  Doubling the reach lengths (`SLGCH`, `SLGV`, and the `.x##`'s left, channel and right lengths) changed nothing in
-  the engine's output, bit for bit; nor did changing the attributes' `HP Start Elev`; halving `ZSTRT` alone halved
-  the surface areas exactly and moved temperature by up to 2.08 C (Nutrient, one day). The engine's strings list the
-  property table names as `ZMN ZSTRT ZINC`, so it appears to read the table's start elevation where it means the
-  length. This is a defect in HEC-RAS 7.0.1's engine, not in the wrapper, and it bears on the heat budget: the
-  surface the atmosphere exchanges heat across, and the water that heat is spread over, are both scaled by
-  elevation over length, so cells in high country hold far more water and surface than the river does, and cells
-  near sea level far less. The wrapper reports the engine's numbers as they are (`channel_water__volume`,
-  `wq_hydraulics`) and does not correct them; what to do about it is open (below, Limits).
+  cell's upstream cross section: the start elevation of that cross section's property tables. Checked again in
+  0.7.0 with every variant preprocessed by HEC-RAS itself, and an opt-in correction: below, "Cell length".
 - **Output at every step.** `Output Interval` set to the step (in days, as Python's `repr`, so that 600 s is
   `0.006944444444444444`: twelve digits gave stamps such as 00:19:59 and an extra row) gives a row at every step in
   the binary output, with the same temperature as hourly output at the times both have (identical). In the
@@ -283,6 +271,128 @@ So water quality doesn't run on a plan with 2D areas in 7.0.1, and hecras-bmi re
 `initialize`, naming its 2D areas and the engine's message. A plan whose 2D areas are joined to the river would also
 leave the water that passes through them out of the heat budget, if it ran.
 
+## Cell length (found)
+
+HEC-RAS 7.0.1's water quality engine takes a cell's length as `ZSTRT`, the start elevation of its upstream cross
+section's property tables, where HEC's documentation has the distance between the cell's cross sections (the
+HEC-RAS 5.0 User's Manual, chapter 19: cells are bounded by cross sections, and the water quality editor's Show
+Table of WQ Cells lists that distance as each cell's length). Found in 0.6.0 by editing the plan HDF; checked again
+for 0.7.0 with every change made in the geometry and preprocessed by HEC-RAS itself (Dec 12, 2026).
+
+**The probe** (`tools/wq_cell_length_probe.py`): HEC's Nutrient Example made unsteady (one reach, 18 cross sections,
+a rectangular channel 12.5 m wide, 17 cells of 420 to 850 m). Each version edits only the `.g01`, deletes the
+geometry HDF and runs the plan in Windows HEC-RAS (`Ras.exe -c`: geometry preprocessor, unsteady hydraulics, the
+`.bc02`); the engine then runs on Ras.exe's own `.p02.hdf`. At the first cell, and over the reach:
+
+| Version | `ZSTRT` (m) | Channel length (m) | Engine's length (m) | Surface area / 12.5 m (m) | Depth (m) | Water in cells, day 2 (m3) | Last cell at the end (C) | With `cell_length = "channel"` (C) |
+|---|---|---|---|---|---|---|---|---|
+| as HEC's example | 1676.15 | 420 | 1676.15 | 1676.13 | 0.211 | 140,044 | 17.90 | 14.84 |
+| channel lengths doubled | 1676.15 | 840 | 1676.15 | 1676.13 | 0.264 | 171,346 | 17.82 | 17.89 |
+| overbank lengths doubled | 1676.15 | 420 | 1676.15 | 1676.13 | 0.211 | 140,055 | 17.90 | 14.84 |
+| all lengths tripled | 1676.15 | 1260 | 1676.15 | 1676.13 | 0.305 | 193,945 | 17.92 | 19.72 |
+| every elevation 1,500 m lower | 176.15 | 420 | 176.15 | 176.15 | 0.211 | 12,967 | 13.49 | 14.84 |
+| every elevation 2,000 m higher | 3676.15 | 420 | 3676.15 | 3676.11 | 0.211 | 309,435 | 20.04 | 14.84 |
+
+- Changing the reach lengths changes the hydraulics (deeper water on a flatter channel) but not the engine's
+  lengths; the overbank lengths change nothing here (the water stays in the channel).
+- Moving the whole model to another datum leaves the hydraulics as they were (depth to 0.1 mm) and moves every
+  cell's length, volume and surface area with the elevation, and the last cell's temperature at the end by 6.5 C.
+- In every version each cell's volume is the mean of its two faces' flow areas times `ZSTRT` (within 0.02% in the
+  median, 0.5% at most) and its surface area the mean of their top widths times `ZSTRT`, exactly. Over the reach
+  the engine holds 28,122 m of cells against 13,600 m of channel.
+- `ZSTRT` is an elevation: `ZMN` (the lowest point) plus the table's first increment, moving metre for metre with
+  the datum. The engine also reads it as one: it finds a cross section's flow area and top width at its water
+  surface from the table's start (`ZSTRT`) and step (`ZINC`), so rewriting `ZSTRT` alone (as 0.6.0's experiment
+  did) moves the lookup too and is not a clean test of the length. The engine's strings name `ZSTRT` and `ZINC`
+  twice where it reads `XSEC Properties`, and not `SLGCH` or `SLGV`. They also name the cross section attributes'
+  `Len Left`, `Len Channel` and `Len Right`, but in 0.6.0 doubling the reach lengths in the plan HDF (`SLGCH`,
+  `SLGV`) and in the `.x##` changed nothing in its output, bit for bit.
+
+Whether HEC intends this isn't known. It bears on the heat budget through
+the time water spends in each cell: depth (volume over surface area) is unchanged, so a cell's heating rate is too,
+but the water spends `ZSTRT` / length as long in each cell, so it comes closer to the weather's equilibrium
+temperature over the reach than the river allows. Cells in high country are too long, cells near sea level too short.
+
+### The correction: `cell_length = "channel"` (opt in)
+
+```toml
+[water_quality]
+cell_length = "channel"         # default "engine": HEC-RAS's files as they are
+```
+
+By default (`"engine"`) the engine runs on HEC-RAS's files as they are: results byte-for-byte HEC-RAS 7.0.1's (on
+Saline over 3 days, 0.7.0's kept `.wq##.hdf` datasets, binary outputs and restarts are identical to 0.6.0's). With
+`"channel"`, in each window's copy of the plan HDF only (never the plan itself), `wq.set_cell_lengths` moves every
+elevation the engine reads at each cell's upstream cross section by the cell's channel length less its `ZSTRT`: the
+`XSEC Properties` elevations (`ZSTRT`, `ZMN`, `ELV`, `Z_OB_Store` and the others that are set), the elevation column
+of the property table the engine reads there, and the water surface at every row. So `ZSTRT` is the channel length
+and every depth, flow area and top width the engine looks up stays as it was (to single precision). After the run
+the wrapper reads the lengths back from the engine's output and stops if they aren't the channel's.
+
+The length is the channel's: the sum of `SLGCH` (the geometry's channel lengths, as the preprocessor holds them) from
+the cell's upstream face to its downstream face, so a merged cell gets all its reaches. The channel is where the water
+is at the low flows a temperature study is about, and it is the length HEC-RAS's hydraulics use for the channel's
+storage. A cell whose water spreads onto an overbank with a different length is still sized by the channel length;
+`wq.cell_lengths(hdf, layout)` gives both lengths for a plan.
+
+Tested:
+- The probe (above): with the correction the engine's volumes are the mean face areas times the channel length
+  (within 0.1%), surface areas to 0.01 m in 420 m, depths and flows as before (the reach's water about 69,400 m3 in
+  every version with the example's lengths), and the three datums give the same temperature (the last column), as
+  they should.
+- `scripts/wq_cell_length_test.py` runs a plan through the BMI both ways and checks that the engine took the channel
+  lengths, that its volumes and surface areas are the mean face areas and top widths at the window's water surfaces
+  times them (most cells within 0.1%, as for `ZSTRT` in 0.6.0: a few cells with the water near the bottom of their
+  tables interpolate differently), and that depth and flow are unchanged. Nutrient (2 days, 600 s): all 408 values
+  within 0.1%; depth within 1.7e-4; the reach's water 69,399 m3 against the engine's own 140,099; the last cell 1.70 C
+  cooler on average (up to 3.30 C). Saline-Raisin reach (126 cells, 60 s steps; the baseline and
+  dewatering plans, 3 days and 99 days from 24 Jun 2025): the engine took the channel lengths; each cell's volume
+  and surface area are HEC-RAS's own times its channel length over its `ZSTRT` within 0.04% at every hourly output;
+  depth within 4e-6 and flow the same; 98.4 to 99.2% of volumes within 2% of the mean face area times the length,
+  and the reach's water within 0.2%. (The share within 0.1% falls from 98% in June to 77% at September's low water,
+  in HEC-RAS's own run against `ZSTRT` exactly as in the corrected one: cells with the water near the bottom of
+  their tables.)
+- Unit tests: the lengths, the elevations moved and nothing else in the file (byte for byte), depths kept, the
+  default leaving HEC-RAS's file untouched, and a refusal when the engine's output doesn't show the channel lengths.
+- bmi-tester, every stage, on Nutrient with `cell_length = "channel"`.
+
+The engine's Courant limit uses its cell length too, so shorter cells lower it: on Nutrient the engine's own step went
+from about 50 to 13 minutes. A step under the old limit may not be under the new one; the wrapper stops when the
+engine's steps aren't fixed.
+
+**On the Saline-Raisin study's reach** (18.9 km, 126 cells, the Saline River Dam as an inline weir), `ZSTRT` runs
+from 215 to 247 m and the channel lengths from 52 to 163 m: the engine holds 29,468 m of cells against 18,750 m of
+river, and about 1.8 times the water (298,037 m3 against 163,475 on the first day). 99 days from 24 Jun 2025, baseline
+(p01) and dewatering (p03), hourly temperatures (`scripts/wq_cell_length_test.py`):
+
+| Place (cell) | Baseline mean, HEC-RAS's length (C) | Baseline mean, channel length (C) | Channel - HEC-RAS's, hourly (C) | Dewatering cooling, daily means, HEC-RAS's length: mean / max (C) | The same, channel length (C) |
+|---|---|---|---|---|---|
+| Below the campus outfall (18097 - 17947) | 21.24 | 20.93 | -2.44 to +2.92 | 2.58 / 4.09 | 2.56 / 4.03 |
+| Austin Rd (13147 - 12997) | 22.11 | 21.73 | -3.19 to +2.79 | 0.43 / 0.83 | 0.73 / 1.19 |
+| Dell Rd (10747 - 10597) | 22.45 | 22.03 | -2.86 to +2.41 | 0.24 / 0.44 | 0.46 / 0.81 |
+| Maple Rd (247 - 97, below the weir) | 22.67 | 22.44 | -2.40 to +2.08 | 0.00 / 0.10 | 0.04 / 0.11 |
+| Reach mean | 22.34 | 21.99 | -4.26 to +4.12 (any cell) | 0.44 | 0.60 |
+
+The water is 0.35 C cooler over the reach on average with the channel lengths, and the largest difference in a
+cell's daily mean is 2.1 C. Next to the outfall the dewatering cooling is about the same either way; downstream it
+lasts further with the channel lengths (Dell Rd's mean cooling 0.46 C against 0.24), since the water reaches each
+place in less time and has less time to come back to the weather's temperature. Over the first 3 days alone the
+reach means were 25.04 and 25.09 C. Maple Rd is below the weir, where the property tables are read one node
+upstream either way (below).
+
+## Property tables below a structure (found)
+
+HEC-RAS's preprocessor writes a property table per node (`Geometry/GeomPreprocess/Property Tables/XSEC Info`), an
+inline structure included, and `XSEC Properties` arrays of one entry per cross section that follow the tables'
+order. On the Saline reach, with the Saline River Dam as an inline weir at RS 6480: 128 tables, 127 cross sections;
+`ZSTRT` at RS 6410, the first cross section below the weir, is the weir's table's, and each one after is its upstream
+neighbour's. The engine reads the j-th table for the j-th cross section: its top widths match that at 119 of the 126
+cells (the rest near the bottom of their tables), and each cross section's own table (through
+`NODE2ICS/ICS2NODE`) at 76, the cells above the weir. So below the weir every cross section is read with the table
+one node upstream (at RS 6410 a top width of 7.88 m where its own table gives 9.75 m). The wrapper reports this and
+doesn't change it; `cell_length = "channel"` moves the table the engine reads, as it reads it. Not checked with a
+bridge or culvert.
+
 ## BMI variables
 
 | Variable | Grid | Units | |
@@ -295,7 +405,7 @@ leave the water that passes through them out of the heat budget, if it ran.
 | `atmosphere__cloud_cover_fraction` | met datasets | 1 | **input** and output |
 | `atmosphere_bottom_air_flow__speed` | met datasets | m s-1 | **input** and output |
 | `atmosphere_bottom_air__pressure` | met datasets | Pa | **input** and output |
-| `channel_water__volume` | water quality cells | m3 | the engine's cell volume at the window's end (its binary output's row there; NaN if it wrote none); uses the engine's cell length (above) |
+| `channel_water__volume` | water quality cells | m3 | the engine's cell volume at the window's end (its binary output's row there; NaN if it wrote none); uses the engine's cell length (above), or the channel's with `cell_length = "channel"` |
 | `channel_water_surface__area` | water quality cells | m2 | the engine's cell surface area at the window's end, as the volume |
 
 - **Cells** are points midway between the cross sections at their ends, named `river/reach/RS - RS`.
@@ -357,7 +467,7 @@ output_every_step = true        # output at every computation step, not the .bc'
 - **`HecRasBmi.wq_hydraulics(window=-1)`** returns `(times, values)`: `values` holds `volume` (m3),
   `surface_area` (m2), `flow` (m3 s-1) and `depth` (m), each `[time, cell]` in the cells' order, from the engine's
   binary output, single precision. They are the engine's: its volume and surface area use its cell length (above),
-  not the geometry's, and its flow is the downstream face's. Times as `wq_series`. Always available.
+  not the geometry's (unless `cell_length = "channel"`), and its flow is the downstream face's. Times as `wq_series`. Always available.
 - **`HecRasBmi.wq_pathways(window=-1)`** returns `(times, {name: values[time, cell]})` for the pathways named. The
   energy budget's heat terms are W m-2, positive into the water, and `q_net` is the sum of the other five.
 - **`HecRasBmi.wq_summary(window=-1)`** returns `(times, columns)`, a row per step, from the message file:
@@ -385,11 +495,11 @@ the 792 datasets of the kept `.wq##.hdf` files and the restart files identical (
 - Water quality needs Windows: natively, or a Parallels VM from macOS (`prlctl`). Each window starts the engine
   once; in the VM on an Apple silicon Mac under x64 emulation that is seconds to tens of seconds.
 - SI-unit `.bc##` files only, for now. 1D only: a plan with 2D areas is refused (above).
-- **The engine's cell length** is its cross section's `ZSTRT`, not the reach length (above): its volumes and surface
-  areas, and so its heat budget, are scaled by that ratio in every cell. The wrapper reports what the engine does
-  and corrects nothing. A workaround (for example rewriting `ZSTRT` in each window's plan HDF to the cell's length,
-  which moved temperature by up to 2 C in a test, or adjusting the property tables to match) would change HEC's
-  engine's input and is not done; it is open.
+- **The engine's cell length** is its cross section's `ZSTRT`, not the reach length (above, "Cell length"): its
+  volumes and surface areas are scaled by that ratio in every cell. By default the wrapper runs HEC-RAS's files as
+  they are; `cell_length = "channel"` corrects it, with the channel length for every cell, overbank flow included.
+- Below an inline structure the engine reads each cross section's property table one node upstream (above); not
+  corrected.
 - Neither HEC-RAS nor the water quality engine caps a withdrawal at the river's flow (above, 2d).
 - The binary output of a plan with storage areas isn't read yet (`channel_water__volume` and the surface area stay
   NaN there, and `wq_hydraulics` raises).

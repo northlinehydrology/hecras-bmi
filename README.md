@@ -126,6 +126,7 @@ keep_wq = false                 # keep each window's output (.wq##.hdf, .wq##, .
 pathways = ["q_net"]            # kinetics pathways to write: the energy budget's heat terms, W m-2
 summary = false                 # the engine's water continuity table, a row per step
 output_every_step = false       # the engine's output at every step, not the .bc's output interval
+cell_length = "engine"          # "engine": HEC-RAS's own (ZSTRT, below); "channel": each cell's channel length
 ```
 
 The `.bc##` comes from running the plan once, with water quality on, in Windows HEC-RAS 7.0.1. Each window then
@@ -141,7 +142,9 @@ The engine's own numbers come out too, without changing a result: `channel_water
 area, flow and depth at every output), `m.wq_pathways()` (the heat terms named in `pathways`, W m-2, positive into
 the water) and `m.wq_summary()` (the engine's water continuity, m3 a step). HEC-RAS 7.0.1's engine takes a cell's
 length as its cross section's `ZSTRT` (its property tables' start elevation), not the reach length, so its volumes
-and surface areas, and its heat budget, differ from the geometry's; the wrapper reports them as they are. A
+and surface areas, and its heat budget, differ from the geometry's. By default the wrapper runs the engine on
+HEC-RAS's files as they are and reports its numbers; `cell_length = "channel"` in `[water_quality]` makes the engine
+take each cell's channel length instead (in each window's copy of the plan HDF only). A
 withdrawal is a negative flow on a lateral inflow; the engine takes its heat out at the cell's temperature.
 `docs/water-quality.md` has how it works, what was found and the tests.
 
@@ -244,7 +247,8 @@ this way ran bit-identical to the one the study staged by hand (`docs/staging.md
 - Water quality: Windows only (natively, or a Parallels VM from macOS); SI-unit 1D models only so far (a plan with 2D
   areas is refused: HEC-RAS 7.0.1's engine stops on one); a fixed step under the Courant limit; temperature is the
   only constituent offered as a variable. HEC-RAS 7.0.1's engine sizes each cell by its cross section's `ZSTRT`, not
-  its length (reported, not corrected). Neither engine caps a withdrawal at the river's flow. Restarted, temperature is within
+  its length (reported; `cell_length = "channel"` corrects it, off by default), and below an inline structure it
+  reads each cross section's property table one node upstream (reported, not corrected). Neither engine caps a withdrawal at the river's flow. Restarted, temperature is within
   1e-5 deg C of the unbroken run at each window's end: the engine takes initial conditions as 8-character text.
 
 ## Tests
