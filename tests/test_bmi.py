@@ -404,3 +404,152 @@ def test_wq_output_options_are_checked(tmp_path):
     with pytest.raises(ValueError, match="no window has run"):
         m.wq_hydraulics()
     m.finalize()
+
+
+# ---------------------------------------------------------------- series over an update (0.8.0)
+
+def _all_results(m) -> dict:
+    """Every dataset of the window's results time series, as HEC-RAS wrote it."""
+    import h5py
+    out = {}
+    with h5py.File(m._tmp, "r") as h:
+        h["Results/Unsteady/Output/Output Blocks/Base Output/Unsteady Time Series"].visititems(
+            lambda k, o: out.__setitem__(k, o[()]) if isinstance(o, h5py.Dataset) else None)
+    return out
+
+
+def _same_results(a: dict, b: dict) -> bool:
+    return a.keys() == b.keys() and all(np.array_equal(a[k], b[k]) for k in a)
+
+
+def test_series_of_the_plans_own_hydrograph_runs_bit_identical(make_bmi):
+    """Bald Eagle's upstream hydrograph is hourly in its .b01: given through set_series a day at a time (the plan's
+    own points from plan_series), the windows' files and every result are those of the windows run on the plan's
+    own series."""
+    own, ser = make_bmi("baldeagle-1d"), make_bmi("baldeagle-1d")
+    for _ in range(2):
+        t = ser.get_current_time()
+        p = ser.plan_series(QB, 0, t, t + DAY)
+        assert len(p.times) == 25 and np.array_equal(p.times, t + np.arange(25) * 3600.0)
+        ser.set_series(QB, [0], p.times - t, p.values)
+        own.update()
+        ser.update()
+        assert (ser.run_dir / "BaldEagle.b01").read_text() == (own.run_dir / "BaldEagle.b01").read_text()
+        assert _same_results(_all_results(ser), _all_results(own))
+        assert ser.get_value_ptr(B_VOL + "_last_update")[0] == pytest.approx(
+            own.get_value_ptr(B_VOL + "_last_update")[0], rel=1e-12)
+        s = ser.boundary_series(QB, 0)
+        assert np.array_equal(s.values, own.boundary_series(QB, 0).values)
+        assert s.volume == ser.get_value_ptr(B_VOL + "_last_update")[0]
+        assert ser.get_value_ptr(QB)[0] == own.get_value_ptr(QB)[0] == s.values[-1]
+
+
+def test_a_constant_series_is_the_held_value(make_bmi):
+    """A constant flow set as a series, two points or one an hour, runs bit-identical to the same flow held by
+    set_value; with two points the .b## is the same file, and the water booked the same number."""
+    held, two, hourly = (make_bmi("baldeagle-1d") for _ in range(3))
+    q = 1234.5678
+    held.set_value(QB, np.array([q]))
+    two.set_series(QB, [0], [0.0, DAY], [q, q])
+    hourly.set_series(QB, [0], np.arange(25) * 3600.0, np.full(25, q))
+    for m in (held, two, hourly):
+        m.update()
+    assert (two.run_dir / "BaldEagle.b01").read_text() == (held.run_dir / "BaldEagle.b01").read_text()
+    r = _all_results(held)
+    assert _same_results(_all_results(two), r) and _same_results(_all_results(hourly), r)
+    vol = held.get_value_ptr(B_VOL + "_last_update")[0]
+    assert two.get_value_ptr(B_VOL + "_last_update")[0] == vol == hourly.get_value_ptr(B_VOL + "_last_update")[0]
+    assert two.get_value_ptr(QB)[0] == held.get_value_ptr(QB)[0] == hourly.get_value_ptr(QB)[0]
+
+
+def test_a_varying_series_reaches_hec_ras(make_bmi):
+    """On the SI Nutrient plan: an hourly series on the upstream inflow and on a point lateral (a withdrawal part of
+    the day) is the flow HEC-RAS computes at each output, the water booked is the trapezoid of the points as
+    written, and the next update goes back to the boundary's own series."""
+    import h5py
+    m = make_bmi("nutrient-si")
+    h = np.arange(25) * 3600.0
+    up = 0.75 + 0.5 * np.sin(np.pi * h / DAY)                # m3 s-1
+    lat = 0.05 * np.cos(2 * np.pi * h / DAY)                 # a point lateral, negative at midday
+    m.set_series(QB, [0, 4], h, np.vstack([up, lat]))
+    m.update()
+    xids = m.object_ids(m.get_var_grid(WS))
+    with h5py.File(m._tmp, "r") as f:
+        ts = f["Results/Unsteady/Output/Output Blocks/Base Output/Unsteady Time Series"]
+        assert np.allclose(ts["Time"][()] * DAY, h)
+        q = ts["Cross Sections/Flow"][:, xids.index("Chester Creek/Upstream Reach/13.6")]
+        ql = ts["Cross Sections/Flow Lateral"][:, xids.index("Chester Creek/Upstream Reach/8.5")]
+    s_up, s_lat = m.boundary_series(QB, 0), m.boundary_series(QB, 4)
+    assert np.array_equal(s_up.times, h) and np.array_equal(s_lat.times, h)
+    assert s_up.values == pytest.approx(up, rel=2e-6) and s_lat.values == pytest.approx(lat, abs=2e-7)
+    assert q == pytest.approx(s_up.values, rel=1e-6)          # HEC-RAS's flow at every output: the series
+    assert ql[1:] == pytest.approx(s_lat.values[1:], abs=1e-6)   # (the window's first row has no lateral flow)
+    vol = m.get_value_ptr(B_VOL + "_last_update")
+    trap = lambda s: float(np.sum((s.values[1:] + s.values[:-1]) / 2 * np.diff(s.times)))  # noqa: E731
+    assert vol[0] == pytest.approx(trap(s_up), rel=1e-12) and vol[4] == pytest.approx(trap(s_lat), rel=1e-12)
+    assert m.get_value_ptr(QB)[[0, 4]] == pytest.approx([s_up.values[-1], s_lat.values[-1]], rel=1e-12)
+    m.update()                                               # back to the plan's own: 0.75 and 0.5 m3 s-1
+    assert m.get_value_ptr(B_VOL + "_last_update")[[0, 4]] == pytest.approx([0.75 * DAY, 0.5 * DAY], rel=2e-5)
+    assert len(m.boundary_series(QB, 0).times) == 2
+
+
+def test_series_are_checked(make_bmi):
+    m = make_bmi("nutrient-si")
+    h = np.arange(25) * 3600.0
+    with pytest.raises(ValueError, match="between the plan's outputs"):
+        m.set_series(QB, [0], [0.0, 1800.0, DAY], [1.0, 1.0, 1.0])
+    with pytest.raises(ValueError, match="starting at 0"):
+        m.set_series(QB, [0], h + 3600, np.ones(25))
+    with pytest.raises(ValueError, match="finite"):
+        m.set_series(QB, [0], h, np.full(25, np.nan))
+    with pytest.raises(ValueError, match="not a lateral inflow"):
+        m.set_series(QB, [0], h, -np.ones(25))
+    with pytest.raises(ValueError, match="shape"):
+        m.set_series(QB, [0, 1], h, np.ones((3, 25)))
+    with pytest.raises(ValueError, match="past the plan's end"):
+        m.set_series(QB, [0], [0.0, 5 * DAY], [1.0, 1.0])
+    with pytest.raises(IndexError):
+        m.set_series(QB, [9], h, np.ones(25))
+    with pytest.raises(KeyError, match="can't take a series"):
+        m.set_series("boundary_water__temperature", [0], h, np.ones(25))
+    with pytest.raises(KeyError, match="can't take a series"):
+        m.set_series("boundary_water_surface__elevation", [0], h, np.ones(25))
+    m.set_series(QB, [0], h[:7], np.ones(7))                 # six hours, for a day's update
+    with pytest.raises(ValueError, match="runs 21600 s, the update 86400 s"):
+        m.update()
+    assert m.get_current_time() == 0 and not m.windows
+    m.update_until(6 * 3600)                                 # the series' span
+    assert m.get_value_ptr(B_VOL + "_last_update")[0] == pytest.approx(6 * 3600.0, rel=1e-6)
+
+
+def test_series_on_a_lateral_go_into_the_bc_too(tmp_path):
+    """With water quality configured, a lateral's series is refused if the .bc## has no series for it; the window's
+    .bc## series is the .b##'s, converted (checked end to end in the VM: scripts/wq_series_test.py)."""
+    m = _wq_bmi(tmp_path)
+    h = np.arange(25) * 3600.0
+    m.set_series(QB, [4], h, 0.05 * np.cos(2 * np.pi * h / DAY))
+    m.set_series("boundary_water__temperature", [0], h, 15 + 5 * np.sin(2 * np.pi * h / DAY))
+    t, v = m._pending["boundary_water__temperature"][0]
+    assert np.array_equal(t, h) and v[6] == 20.0 and v[1] == float(f"{15 + 5 * np.sin(np.pi / 12):.7g}")
+    with pytest.raises(ValueError, match="finite"):
+        m.set_series("boundary_water__temperature", [0], h, np.full(25, np.nan))
+    p = m.plan_series("boundary_water__temperature", 0, DAY, 2 * DAY)
+    assert p.times[0] == DAY and p.times[-1] == 2 * DAY and p.volume is None
+    m.finalize()
+
+
+@pytest.mark.slow
+def test_a_series_on_a_2d_line(make_bmi):
+    """A 2D boundary line's series is written into the plan HDF (single precision; its days read to the second, as
+    HEC-RAS reads them), and its water is the trapezoid of the points as stored."""
+    m = make_bmi("baldeagle-2d", time_step=2 * 3600.0)
+    t = np.array([0.0, 3600.0, 7200.0])
+    m.set_series(QB, [0], t, [400.0, 600.123456, 500.0])
+    m.update()
+    s = m.boundary_series(QB, 0)
+    assert np.array_equal(s.times, t)
+    assert s.values == pytest.approx([400.0, 600.123456, 500.0], rel=1e-7)
+    assert s.values[1] == pytest.approx(float(np.float32(600.123456 / FT3)) * FT3, rel=1e-12)
+    vol = m.get_value_ptr(B_VOL + "_last_update")[0]
+    assert vol == pytest.approx(s.volume, rel=1e-12)
+    assert vol == pytest.approx((400 + 2 * 600.123456 + 500) / 2 * 3600, rel=1e-6)

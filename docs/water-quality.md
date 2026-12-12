@@ -1,6 +1,6 @@
 # Water quality (water temperature)
 
-Status, Dec 12, 2026 (0.7.0): in the BMI, tested on HEC's Nutrient Example and the Saline-Raisin study's reach
+Status, Dec 12, 2026 (0.8.0): in the BMI, tested on HEC's Nutrient Example and the Saline-Raisin study's reach
 (below), with the engine's own cell hydraulics, heat terms and continuity summary readable, withdrawals tested, and the engine's cell length correctable (opt in,
 `cell_length = "channel"`). What is marked **found** was read from HEC-RAS 7.0.1's
 own files and programs, or measured by running them.
@@ -489,6 +489,48 @@ heat terms on 25 Jun 2025, averaged over the day and the reach: `q_net` 54 W m-2
 (to 256), `q_longwave_down` 425, `q_longwave_up` -434, `q_latent` -26 (to -157), `q_sensible` -10 (-100 to 6).
 With these off, 0.6.0 runs Saline bit-identical to 0.5.0: `scripts/saline_lateral_test.py` over 3 days under both,
 the 792 datasets of the kept `.wq##.hdf` files and the restart files identical (Dec 12, 2026).
+
+## Series over an update (found)
+
+`set_series` (0.8.0; README, "Series over an update"; `docs/hecras-notes.md`) gives a flow or a boundary water
+temperature as points over the next update. With water quality:
+
+- **A lateral's series goes into the `.bc##` too**, as its constant does: each point as the hydraulics take it (the
+  `.b##`'s eight characters in cfs, converted to m3/s, then twelve characters), days from the window's start, the
+  last value held over the run's steps past the window's end. An upstream end's flow isn't written there: the engine
+  takes it from the hydraulics.
+- **A temperature series goes into the boundary's `.bc##` series** (twelve characters, days). Where none is set, the
+  boundary keeps the value `set_value` holds or its own series. A caller mixing its own water into a boundary's
+  (decision 1.3 of the HEC slots' design: the stated heat at its rate, water with none stated at the boundary's own
+  temperature) reads the boundary's own series from `plan_series`.
+- **Points inside a run of equal values are left out of the `.bc##`.** The engine doesn't interpolate between two
+  equal values exactly: on the SI Nutrient model a constant boundary temperature and lateral written as 25 hourly
+  points ended the day up to 9.9e-14 deg C away from the same constants written as two (1.1e-14 with one extra point
+  at the window's end), in the cells next to the boundary. Leaving the interior points of such a run out writes the
+  same series, and a constant as a series is then the constant held, bit for bit.
+- **Points must be on the hydraulics' output interval.** The engine reads an upstream end's flow from the hydraulics'
+  output rows, and books a lateral's water as the hydraulics carried it (above, "Withdrawals", 2c), so between rows it
+  sees the series only as the rows give it. On the output interval the two engines see the same hydrograph.
+
+Tested in the VM with `scripts/wq_series_test.py` (two daily windows; the upstream inflow, a lateral and the upstream
+end's temperature set; Dec 12, 2026), on the SI Nutrient plan (600 s steps, the point lateral at 8.5) and the
+Saline-Raisin study's plan 01 (60 s steps, the dewatering's lateral 18247 to 18097), each with `cell_length`
+"engine" and "channel":
+
+- **Constants as series:** the inputs held with `set_value`, given as two-point series and as hourly series: the
+  water quality state at each window's end, its series, the engine's continuity summary and every hydraulic result
+  bit-identical, in all four.
+- **A varying series** (the inflow 30% up and down over the day, the lateral from -0.5 to 2.5 times its held flow, so
+  a withdrawal part of the day, the temperature 15 C plus and minus 4 C, hourly):
+  - each window's `.bc##` lateral series is its `.b##` series converted, point for point, and the temperature series
+    is the one set;
+  - HEC-RAS's flow at the upstream cross section at each output is the series, and the engine's flow in the first
+    cell is the hydraulics' at every shared time (difference 0);
+  - the engine books the lateral's water each step at the series' flow at the step's end (its continuity summary
+    against the held run, from the first window's second hour): within 0.5 m3 a 600 s step on Nutrient and 0.094 m3
+    a 60 s step on Saline, which is the summary's printed digits (four to six); the step's mean would be off by up to
+    1.4 m3 on Nutrient;
+  - the first cell's temperature follows the boundary's: up to 3.9 C from the held run on Nutrient, 4.0 C on Saline.
 
 ## Limits
 

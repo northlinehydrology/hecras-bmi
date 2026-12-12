@@ -137,6 +137,31 @@ def fmt8(v: float) -> str:
     raise ValueError(f"{v!r} doesn't fit an 8-character .b field")
 
 
+def b_series(text: str) -> dict[str, list[tuple[float, float]]]:
+    """Every series of a .b file by its key (as ``find_series`` names it): its (hour, value) points as the file
+    holds them."""
+    lines = text.replace("\r\n", "\n").split("\n")
+    out = {}
+    for s in find_series(lines):
+        tokens = []
+        for line in lines[s.count_idx + 1: s.count_idx + 1 + s.data_lines]:
+            tokens += _fields(line)
+        out[s.key] = [(float(tokens[k]), float(tokens[k + 1])) for k in range(0, 2 * s.n, 2)]
+    return out
+
+
+def hdf_pairs(path: Path, name: str) -> list[tuple[float, float]]:
+    """The (day, value) points of the plan HDF's boundary series whose dataset is named ``name``, as stored."""
+    with h5py.File(path, "r") as h:
+        bc = h["Event Conditions/Unsteady/Boundary Conditions"]
+        found = []
+        bc.visititems(lambda n, o: found.append(n) if isinstance(o, h5py.Dataset) and n.split("/")[-1] == name
+                      else None)
+        if len(found) != 1:
+            raise KeyError(f"{len(found)} boundary series named {name!r} in {path}")
+        return [(float(t), float(v)) for t, v in bc[found[0]][()]]
+
+
 def window_pairs(pairs: list[tuple[float, float]], t0: float, t1: float) -> list[tuple[float, float, bool]]:
     """Points of a linearly interpolated series inside [t0, t1], with values interpolated at either edge
     that falls between points. Each item is (t, value, copied) where copied marks an original point."""
@@ -243,6 +268,11 @@ class Window:
     # series held constant over the window, in the model's units: .b series key -> value, HDF name -> value
     constant_b: dict[str, float] = field(default_factory=dict)
     constant_hdf: dict[str, float] = field(default_factory=dict)
+    # series over the window, in the model's units, replacing a boundary's series (and a constant): .b series key ->
+    # (hours from the window's start, value) points, values as the 8-character fields will hold them; HDF name ->
+    # (days from the window's start, value) points
+    series_b: dict[str, list[tuple[float, float]]] = field(default_factory=dict)
+    series_hdf: dict[str, list[tuple[float, float]]] = field(default_factory=dict)
     # HEC-RAS's detailed computation log (.bco##): off unless asked for. ras-commander's preprocessing turns it
     # on, and for a 1D/2D model it is over 100 MB a window.
     detailed_log: bool = False
@@ -263,7 +293,9 @@ def patch_b(text: str, w: Window) -> str:
         tokens = []
         for line in lines[s.count_idx + 1: s.count_idx + 1 + s.data_lines]:
             tokens += _fields(line)
-        if s.key in w.constant_b:
+        if s.key in w.series_b:
+            pairs = [(h, fmt8(v)) for h, v in w.series_b[s.key]]
+        elif s.key in w.constant_b:
             v = fmt8(w.constant_b[s.key])
             pairs = [(0.0, v), (h1 - h0, v)]
         else:
@@ -352,7 +384,9 @@ def patch_hdf(path: Path, w: Window, source: Path | None = None) -> None:
             full = (src["Event Conditions/Unsteady/Boundary Conditions"][name] if src else ds)[()]
             if full.ndim != 2 or full.shape[1] != 2:
                 continue
-            if name.split("/")[-1] in w.constant_hdf:
+            if name.split("/")[-1] in w.series_hdf:
+                keep = np.array(w.series_hdf[name.split("/")[-1]], dtype=np.float64)
+            elif name.split("/")[-1] in w.constant_hdf:
                 v = w.constant_hdf[name.split("/")[-1]]
                 keep = np.array([(0.0, v), (d1 - d0, v)], dtype=np.float64)
             else:

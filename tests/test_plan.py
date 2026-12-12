@@ -207,3 +207,37 @@ def test_b_units_in_a_us_plan_are_the_plans():
     found = boundaries((m / "BaldEagle.b01").read_text(), m / "BaldEagle.p01.tmp.hdf")
     assert {b.kind: (b.si, b.hdf_si) for b in found} == {"flow": (FT3, FT3), "gate": (FT, FT)}
     assert next(b for b in found if b.kind == "flow").hdf_name is not None
+
+
+# ---------------------------------------------------------------- series over a window (0.8.0)
+
+KEY = "Upstream Flow Hydrograph - River: Bald Eagle  Reach: Loc Hav  RS: 138154.4"
+
+
+def test_a_series_replaces_the_window_and_a_constant():
+    from hecras_bmi.plan import b_series
+    pts = [(0.0, 1000.0), (1.0, 1234.5678), (2.5, -0.25), (24.0, 2571050.4)]
+    w = Window(datetime(1999, 2, 19), datetime(1999, 2, 20), ORIGIN, constant_b={KEY: 5.0}, series_b={KEY: pts})
+    text = patch_b(read("base.b01"), w)
+    got = lines(text)
+    i = next(k for k, l in enumerate(got) if l.startswith("Upstream Flow Hydrograph"))
+    assert got[i + 1] == "       4"
+    assert got[i + 2] == "       0    1000       11234.568     2.5    -.25      24 2571050"
+    assert b_series(text)[KEY] == [(0.0, 1000.0), (1.0, 1234.568), (2.5, -0.25), (24.0, 2571050.0)]
+
+
+def test_a_series_replaces_a_plan_hdf_series(tmp_path):
+    import shutil
+
+    import numpy as np
+
+    from hecras_bmi.plan import boundaries, hdf_pairs, patch_hdf
+    m = DATA / "models" / "baldeagle-1d"
+    hdf = tmp_path / "p.hdf"
+    shutil.copy2(m / "BaldEagle.p01.tmp.hdf", hdf)
+    name = next(b.hdf_name for b in boundaries((m / "BaldEagle.b01").read_text(), hdf) if b.kind == "flow")
+    pts = [(0.0, 1000.0), (1 / 24, 1234.5678), (1.0, 1500.0)]
+    patch_hdf(hdf, Window(datetime(1999, 2, 19), datetime(1999, 2, 20), ORIGIN, series_hdf={name: pts}),
+              source=m / "BaldEagle.p01.tmp.hdf")
+    got = hdf_pairs(hdf, name)
+    assert got == [(float(np.float32(d)), float(np.float32(q))) for d, q in pts]

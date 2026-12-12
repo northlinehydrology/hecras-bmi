@@ -14,7 +14,7 @@ import numpy as np
 import pytest
 
 from hecras_bmi.wq import (TS, Bc, WqEngineError, WqWindows, fmt8, layout, met_series, read_output, read_restart,
-                           read_series, step_range)
+                           read_series, step_range, value12)
 
 DATA = Path(__file__).parent / "data"
 NAMES = ["Ap", "NH4", "NO3", "OrgN", "TIP", "OrgP", "DO", "CBOD[1]", "Water Temperature"]
@@ -880,3 +880,70 @@ def test_windows_set_the_channel_length_and_check_the_engine_took_it(tmp_path):
     with pytest.raises(ValueError, match="cell_length must be one of"):
         WqWindows(DATA / "wq_nutrient_unsteady.bc02", "WaterQualityExamp", "02", "01", tmp_path / "wq3",
                   ZstrtEngine(), 600, cell_length="reach")
+
+
+# ---------------------------------------------------------------- series over a window (0.8.0)
+
+def test_a_series_for_one_window_replaces_the_held_value_and_reads_back(tmp_path):
+    eng = FakeEngine()
+    w = _si_windows(tmp_path, eng)
+    k = w.layout.boundaries.index(("Water Temperature", "Chester Creek Upstream Reach 13.6"))
+    w.held_bnd[k] = 21.5
+    w.held_lat[LATS[2]] = [(0.0, 0.5)]
+    hyd = tmp_path / "h.hdf"
+    _hydraulics(hyd, [[0, 0], [1, 1]])
+    lat = [(h / 24, 0.05 * (1 + 1.5 * np.cos(np.pi * h / 12))) for h in range(25)]
+    temp = [(h / 24, float(value12(15 + 4 * np.sin(np.pi * h / 12)))) for h in range(25)]
+    w.run(datetime(2000, 8, 21), datetime(2000, 8, 22), hyd, tmp_path / "none.c01", series_lat={LATS[2]: lat},
+          series_bnd={k: temp})
+    b = eng.bcs[0]
+    s = {x.label: x.pairs(b.lines) for x in b.series()}
+    last = round(1 + 2 * 600 / 86400, 8)
+    assert s[LATS[2]] == [(round(d, 8), value12(q)) for d, q in lat] + [(last, value12(lat[-1][1]))]
+    assert s["Water Temperature at: Chester Creek Upstream Reach 13.6"] == \
+        [(round(d, 8), value12(x)) for d, x in temp] + [(last, value12(temp[-1][1]))]
+    assert w.bc is not None
+    w.run(datetime(2000, 8, 22), datetime(2000, 8, 23), hyd, tmp_path / "none.c01")    # the next: held again
+    s = {x.label: x.pairs(eng.bcs[1].lines) for x in eng.bcs[1].series()}
+    assert s[LATS[2]] == [(0.0, "0.5"), (last, "0.5")]
+    assert s["Water Temperature at: Chester Creek Upstream Reach 13.6"] == [(0.0, "21.5"), (last, "21.5")]
+
+
+def test_equal_points_inside_a_series_are_left_out():
+    """A constant as many points is the constant as two (the engine interpolates between equal values with a
+    rounding that differs per segment); a series' changing points are all kept."""
+    last = 1 + 2 * 600 / 86400
+    assert WqWindows._window_points([(h / 24, 15.0) for h in range(25)], last) == [(0.0, 15.0), (last, 15.0)]
+    assert WqWindows._window_points([(0.0, 15.0), (1.0, 15.0)], last) == [(0.0, 15.0), (last, 15.0)]
+    pts = [(0.0, 1.0), (0.25, 1.0), (0.5, 1.0), (0.75, 2.0), (1.0, 2.0)]
+    assert WqWindows._window_points(pts, last) == [(0.0, 1.0), (0.5, 1.0), (0.75, 2.0), (last, 2.0)]
+    # equal as the .bc## writes them (twelve characters), not as given
+    assert WqWindows._window_points([(0.0, 1.0), (0.5, 1.00000001), (1.0, 1.0)], last) == [(0.0, 1.0), (last, 1.0)]
+
+
+def test_series_through_both_engines(tmp_path):
+    """scripts/wq_series_test.py on the SI Nutrient plan, cell_length "engine" and "channel": constants given as
+    series run bit-identical to set_value's, and a varying series reaches the .bc## and the engine. Needs HEC's Linux
+    engine and the Windows water quality engine (HECRAS_BMI_WQ=1); with HECRAS_BMI_SALINE=<study>/data/ras/stage, the
+    Saline-Raisin study's plan 01 too."""
+    import os
+    import shutil
+    import sys
+    if os.environ.get("HECRAS_BMI_WQ") != "1":
+        pytest.skip("needs the Windows water quality engine: set HECRAS_BMI_WQ=1")
+    from conftest import ENGINE
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+    from wq_series_test import main
+    cases = [(SI / "WaterQualityExamp.p02.tmp.hdf", "8.5 to 7.65", "0.05", "600")]
+    stage = os.environ.get("HECRAS_BMI_SALINE")
+    if stage:
+        cases.append((Path(stage) / "p01" / "Saline.p01.tmp.hdf", "18247 to 18097", "0.04296", "60"))
+    work = Path.home() / ".cache" / "hecras-bmi-series-test"   # under the home folder, which the VM shares
+    try:
+        for plan, lat, q, step in cases:
+            for length in ("engine", "channel"):
+                shutil.rmtree(work, ignore_errors=True)
+                assert main([str(plan), "--lateral", lat, "--q", q, "--step", step, "--days", "2",
+                             "--cell-length", length, "--work", str(work), "--engine", str(ENGINE)]) == 0
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
