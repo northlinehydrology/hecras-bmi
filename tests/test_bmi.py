@@ -290,3 +290,44 @@ def test_si_plan_inputs_are_si(make_bmi):
     # a water table above the river feeds it (HEC-RAS's sign: positive into the ground)
     assert m.get_value_ptr("groundwater_interflow_water__volume_flow_rate")[0] < 0
     assert m.get_value_ptr(Q)[0] == pytest.approx(held[0], rel=1e-4)
+
+
+def _wq_bmi(tmp_path, bc=None):
+    from conftest import ENGINE, _plan
+    from hecras_bmi import HecRasBmi
+
+    plan = _plan("nutrient-si")
+    toml = tmp_path / "wq.toml"
+    toml.write_text(f'plan = "{plan}"\nengine = "{ENGINE}"\nrun_dir = "{tmp_path / "run"}"\n[water_quality]\n'
+                    f'step = 600\nrunner = "native"\n' + (f'bc = "{bc}"\n' if bc else ""))
+    m = HecRasBmi()
+    m.initialize(str(toml))
+    return m
+
+
+def test_si_plan_lateral_flow_goes_into_the_bc_too(tmp_path):
+    """With water quality, a flow set on a lateral is held for the .bc## too, in m3 s-1 with its sign; an upstream
+    inflow isn't (the water quality engine takes it from the hydraulics)."""
+    m = _wq_bmi(tmp_path)
+    assert m._lat_of == {1: "Lateral Uniform Lateral: Chester Creek Upstream Reach 13.18 - 12.75",
+                         2: "Lateral Uniform Lateral: Chester Creek Upstream Reach 10.2 - 9.35",
+                         3: "Lateral Uniform Lateral: Chester Creek Upstream Reach 5.95 - 5.10",
+                         4: "Lateral Point Lateral: Chester Creek Upstream Reach 8.5"}
+    m.set_value_at_indices(QB, np.array([0, 3, 4]), np.array([0.9, -0.25, 0.0429644]))
+    q = m.get_value_ptr(QB)
+    assert m._wq.held_lat == {m._lat_of[3]: [(0.0, q[3])], m._lat_of[4]: [(0.0, q[4])]}
+    assert q[3] < 0
+    m.finalize()
+
+
+def test_si_plan_bc_must_agree_with_the_b(tmp_path):
+    """A .bc## whose lateral carries other water than the .b##'s is refused at initialize."""
+    from hecras_bmi.wq import Bc
+
+    from conftest import _plan
+    b = Bc.read(_plan("nutrient-si").parent / "WaterQualityExamp.bc02")
+    s = next(x for x in b.series() if x.label == "Lateral Point Lateral: Chester Creek Upstream Reach 8.5")
+    b.set_series(s, [(0.0, 17.65733), (4.0, 17.65733)])     # cfs, as the .b## holds it
+    b.write(tmp_path / "bad.bc02")
+    with pytest.raises(ValueError, match="other water than the hydraulics"):
+        _wq_bmi(tmp_path, tmp_path / "bad.bc02")

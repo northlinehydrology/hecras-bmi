@@ -492,3 +492,102 @@ def test_bmi_wq_series_gives_seconds_and_needs_keep_wq_for_earlier_windows(tmp_p
     m._wq = None
     with pytest.raises(ValueError, match="no water quality"):
         m.wq_series()
+
+
+# ---------------------------------------------------------------- lateral inflows in the .bc## (fix of 0.5.0)
+
+SI = DATA / "models" / "nutrient-si"   # tools/si_units_probe.py: a point lateral, three uniform ones, SI units
+LATS = ["Lateral Uniform Lateral: Chester Creek Upstream Reach 13.18 - 12.75",
+        "Lateral Uniform Lateral: Chester Creek Upstream Reach 10.2 - 9.35",
+        "Lateral Point Lateral: Chester Creek Upstream Reach 8.5",
+        "Lateral Uniform Lateral: Chester Creek Upstream Reach 5.95 - 5.10"]
+
+
+def test_layout_lists_the_lateral_flow_series():
+    b = Bc.read(SI / "WaterQualityExamp.bc02")
+    L = layout(b)
+    assert L.laterals == LATS
+    # an SI .bc## holds them in m3 s-1, as the .u## gave them (the .b## has cfs)
+    s = {x.label: x for x in b.series()}
+    assert [s[k].pairs(b.lines)[0][1] for k in LATS] == ["1", "1", ".5", "-1"]
+
+
+def test_lateral_label_matches_the_b_series():
+    from hecras_bmi.plan import find_series
+    from hecras_bmi.wq import lateral_label
+
+    L = layout(Bc.read(SI / "WaterQualityExamp.bc02"))
+    keys = [s.key for s in find_series((SI / "WaterQualityExamp.b02").read_text().split("\n")) if s.kind == "flow"]
+    got = {k: lateral_label(k, L) for k in keys}
+    assert got == {
+        "Upstream Flow Hydrograph - River: Chester Creek  Reach: Upstream Reach  RS: 13.6": None,
+        "Uniform Lateral Inflow Time Series - River: Chester Creek  Reach: Upstream Reach  RS: 13.18 to 12.75": LATS[0],
+        "Uniform Lateral Inflow Time Series - River: Chester Creek  Reach: Upstream Reach  RS: 10.2 to 9.35": LATS[1],
+        "Uniform Lateral Inflow Time Series - River: Chester Creek  Reach: Upstream Reach  RS: 5.95 to 5.10": LATS[3],
+        "Lateral Inflow Time Series - River: Chester Creek  Reach: Upstream Reach  RS: 8.5 to 7.65": LATS[2]}
+
+
+def _si_windows(tmp_path, engine):
+    return WqWindows(SI / "WaterQualityExamp.bc02", "WaterQualityExamp", "02", "01", tmp_path / "wq", engine, 600)
+
+
+def test_held_laterals_are_written_with_their_sign_and_read_back(tmp_path):
+    eng = FakeEngine()
+    w = _si_windows(tmp_path, eng)
+    w.held_lat[LATS[2]] = [(0.0, 0.0429644)]                    # a flow held over the window
+    w.held_lat[LATS[3]] = [(0.0, -2.5), (0.5, -1.25)]          # a withdrawal, as a series: kept as given
+    hyd = tmp_path / "h.hdf"
+    _hydraulics(hyd, [[0, 0], [1, 1]])
+    w.run(datetime(2000, 8, 21), datetime(2000, 8, 22), hyd, tmp_path / "none.c01")
+    b = eng.bcs[0]
+    s = {x.label: x.pairs(b.lines) for x in b.series()}
+    last = round(1 + 2 * 600 / 86400, 8)
+    assert s[LATS[2]] == [(0.0, "0.0429644"), (last, "0.0429644")]
+    assert s[LATS[3]] == [(0.0, "-2.5"), (0.5, "-1.25"), (last, "-1.25")]
+    assert s[LATS[0]] == [(d, "1") for d in (0.0, 1.0, 2.0, 3.0, 4.0)]   # not held: the plan's own, shifted
+
+
+def test_held_lateral_must_start_at_the_window(tmp_path):
+    w = _si_windows(tmp_path, FakeEngine())
+    w.held_lat[LATS[0]] = [(0.25, 1.0)]
+    hyd = tmp_path / "h.hdf"
+    _hydraulics(hyd, [[0, 0], [1, 1]])
+    with pytest.raises(ValueError, match="day 0"):
+        w.run(datetime(2000, 8, 21), datetime(2000, 8, 22), hyd, tmp_path / "none.c01")
+
+
+def test_a_lateral_that_does_not_read_back_stops_the_window(tmp_path, monkeypatch):
+    w = _si_windows(tmp_path, FakeEngine())
+    w.held_lat[LATS[0]] = [(0.0, 3.0)]
+    real = Bc.write
+
+    def bad(self, path):   # a writer that drops the change
+        for k, l in enumerate(self.lines):
+            self.lines[k] = l.replace("           3", "           1")
+        real(self, path)
+    monkeypatch.setattr(Bc, "write", bad)
+    hyd = tmp_path / "h.hdf"
+    _hydraulics(hyd, [[0, 0], [1, 1]])
+    with pytest.raises(WqEngineError, match="reads back as"):
+        w.run(datetime(2000, 8, 21), datetime(2000, 8, 22), hyd, tmp_path / "none.c01")
+
+
+def test_saline_lateral_set_through_the_bmi_matches_the_studys_plan():
+    """The Saline-Raisin study's dewatering set on plan 01's empty lateral through the BMI, against the study's plan 03
+    with the same flow in its .u## (scripts/saline_lateral_test.py). Needs the study's staged plans
+    (HECRAS_BMI_SALINE=<study>/data/ras/stage), HEC's Linux engine and the Windows water quality engine."""
+    import os
+    import shutil
+    import sys
+    stage = os.environ.get("HECRAS_BMI_SALINE")
+    if not stage:
+        pytest.skip("needs the Saline-Raisin study's staged plans: set HECRAS_BMI_SALINE=<study>/data/ras/stage")
+    from conftest import ENGINE
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+    from saline_lateral_test import main
+    work = Path.home() / ".cache" / "hecras-bmi-saline-test"   # under the home folder, which the VM shares
+    shutil.rmtree(work, ignore_errors=True)
+    try:
+        assert main([stage, "--days", "2", "--work", str(work), "--engine", str(ENGINE)]) == 0
+    finally:
+        shutil.rmtree(work, ignore_errors=True)

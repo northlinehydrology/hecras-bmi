@@ -224,7 +224,46 @@ class HecRasBmi(Bmi):
                          self.run_dir / "wq_results" if keep else None)
         if self._step % w.step:
             raise ValueError(f"time_step {self._step} s is not a whole number of water quality steps ({w.step} s)")
+        self._lat_of = self._wq_laterals(w)
         return w
+
+    def _wq_laterals(self, w: WQ.WqWindows) -> dict[int, str]:
+        """Each lateral flow boundary's flow series in the .bc##, by the boundary's index in the flow grid.
+
+        HEC-RAS's water quality engine takes a lateral's inflow from the .bc##'s own series, not from the hydraulics
+        (docs/water-quality.md), so a flow set on a lateral is written there too. Each series is checked against
+        the .b##'s, converted (an SI .bc## holds m3 s-1; the .b## cfs): the two must give the same flow, or the
+        water quality would carry other water than the hydraulics. Within 1%: Ras.exe 7.0.1 rounds some .b## values
+        to three digits (0.00267 m3 s-1 as ``9.42E-02`` cfs, 0.1% low, in the Saline-Raisin study's plan), while a
+        unit slip is a factor of 35.3 (or 3.28)."""
+        out: dict[int, str] = {}
+        offset = (w.template.start - self.start_datetime).total_seconds() / 3600
+        series = {s.label: s for s in w.template.series()}
+        for i, b in enumerate(self._bnd.get("flow", [])):
+            label = WQ.lateral_label(b.b_header, w.layout) if b.b_header else None
+            if label is None:
+                continue
+            for day, v in series[label].pairs(w.template.lines):
+                hour = day * 24 + offset
+                if 0 <= hour <= self._end / 3600 + 1e-9:
+                    want = b.value_at(hour) * b.si
+                    if not np.isclose(float(v), want, rtol=1e-2, atol=1e-6):
+                        raise ValueError(f"{label!r} in the .bc## holds {v} m3 s-1 at day {day:g}, but the .b##'s "
+                                         f"{b.b_header!r} gives {want:.7g} m3 s-1 there: the water quality engine "
+                                         "would carry other water than the hydraulics")
+            out[i] = label
+        return out
+
+    def _set_lateral(self, i: int, q: float) -> None:
+        """A flow held on boundary ``i`` (m3 s-1, as the hydraulics take it) into the .bc##'s lateral series too."""
+        b = self._bnd["flow"][i]
+        label = self._lat_of.get(i)
+        if label is None:
+            if b.b_header and WQ._B_LATERAL.match(b.b_header.strip()):
+                raise ValueError(f"{b.id}: a lateral inflow with no flow series in the .bc##: its water would reach "
+                                 "HEC-RAS's hydraulics and not its water quality")
+            return        # an upstream inflow: the water quality engine takes it from the hydraulics
+        self._wq.held_lat[label] = [(0.0, float(q))]   # held over each following window, sign as given
 
     def _define(self) -> None:
         u = self.units
@@ -706,6 +745,8 @@ class HecRasBmi(Bmi):
         - ``boundary_water__volume_flow_rate`` (m3 s-1): a flow boundary or lateral inflow, as a constant flow over
           each following update; ``boundary_water__volume_last_update`` gives the water it put in. The .b## holds it
           in cfs whatever the plan's units (stages, gates and groundwater stages in feet); the wrapper converts.
+          With ``[water_quality]``, a lateral inflow's flow goes into the .bc##'s lateral series too (m3 s-1, sign
+          kept), from which the water quality engine takes the lateral's water.
         - ``boundary_water_surface__elevation`` (m): a stage boundary.
         - ``structure_gate__opening_height`` (m, at least 0): a gate's opening.
         - ``groundwater_interflow_water_table__elevation`` (m): the groundwater stage behind an interflow; HEC-RAS
@@ -757,6 +798,8 @@ class HecRasBmi(Bmi):
                 model = float(fmt8(model))           # what the .b file holds
             else:
                 model = float(np.float32(model))     # what the plan HDF holds
+            if kind == "flow" and self._wq is not None:
+                self._set_lateral(int(i), model * b.si)
             self._held[kind][i] = model
             self._vars[name].value[i] = model * b.si
 
