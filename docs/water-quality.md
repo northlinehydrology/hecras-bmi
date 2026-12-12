@@ -1,6 +1,7 @@
 # Water quality (water temperature)
 
-Status, Dec 12, 2026: in the BMI, tested on HEC's Nutrient Example and the Saline-Raisin study's reach (below). What is marked **found** was read from HEC-RAS 7.0.1's
+Status, Dec 12, 2026 (0.6.0): in the BMI, tested on HEC's Nutrient Example and the Saline-Raisin study's reach
+(below), with the engine's own cell hydraulics, heat terms and continuity summary readable, and withdrawals tested. What is marked **found** was read from HEC-RAS 7.0.1's
 own files and programs, or measured by running them.
 
 ## Why
@@ -31,6 +32,10 @@ from a driver, and gives back temperature in each water quality cell.
   it). It reads `Geometry/GeomPreprocess` and the unsteady results from that HDF, and `<project>.bc##` beside it. It
   writes `.wq_msg##` (messages), `.wq##` (binary results), `.wq##.hdf` (cell concentrations) and, when asked,
   `<project>.p##.wqrst` (a restart). On the Nutrient model it ran 4 days in about 15 s in the VM.
+- **One binary for 7.0.1 and 7.0.2.** `RasWaterQuality.exe` in the VM's HEC-RAS 7.0.1 has the same SHA-256
+  (`cedd73f3...82701`) as the 7.0.2 build whose `strings` the 0.6.0 design read, so what was read from 7.0.2's
+  strings holds for 7.0.1: no `2D Flow Areas` path; the summary's header has `lateral` and `outflows` but no phrase
+  "lateral outflow"; `ZMN ZSTRT ZINC` among the property table names (Dec 12, 2026).
 - **Hydraulics from Linux are Windows'.** On the Nutrient model's unsteady plan, HEC's Linux engine gives
   bit-identical flows, water surfaces and lateral flows to Windows HEC-RAS (largest difference 0.0), and water
   quality on either gives the same restart, bit for bit.
@@ -82,17 +87,20 @@ from a driver, and gives back temperature in each water quality cell.
 - **A restarted hydraulic window's first row is incomplete.** HEC-RAS writes the window's starting row with water
   surface and flow from the restart file, but lateral flows as 0 and velocities not yet computed. The water quality
   engine reads it, so the wrapper copies that row from the previous window.
-- **A lateral's inflow comes from the `.bc##`, not from the hydraulics.** The `.bc##` carries its own flow series
-  for each lateral inflow (`Lateral Boundary Conditions`: `Lateral Uniform Lateral: <river> <reach> <RS> - <RS>`
-  for a uniform lateral, `Lateral Point Lateral: <river> <reach> <RS>` for a point lateral), in the plan's units:
-  m3/s in an SI `.bc##` (the probe's `1`, `.5` and `-1`, as the `.u##` gave them, while the `.b##` has
-  `35.31467`, `17.65733` and `-35.3146` cfs: `tools/si_units_probe.py`). The engine takes the lateral's water from
-  that series. Found by Basin Ledger on the Saline-Raisin study's reach (Dec 11, 2026): 0.043 m3/s of 11 C
-  dewatering set in the `.b01` alone moved the hydraulics and left the reach within 0.04 C of the baseline; with the
-  same flow in the `.bc01` too, the cell below ran 2.5 C cooler, as the study's own plan with the flow in its
-  `.u##`. An upstream flow hydrograph has no `.bc##` flow series (the engine takes it from the hydraulics), nor
-  does a groundwater interflow; whether the engine carries a groundwater interflow's water at all hasn't been
-  checked.
+- **A lateral's water: its amount from the hydraulics, its direction from the `.bc##`.** The `.bc##` carries its
+  own flow series for each lateral inflow (`Lateral Boundary Conditions`: `Lateral Uniform Lateral: <river> <reach>
+  <RS> - <RS>` for a uniform lateral, `Lateral Point Lateral: <river> <reach> <RS>` for a point lateral), in the
+  plan's units: m3/s in an SI `.bc##` (the probe's `1`, `.5` and `-1`, as the `.u##` gave them, while the `.b##` has
+  `35.31467`, `17.65733` and `-35.3146` cfs: `tools/si_units_probe.py`). Found by Basin Ledger on the Saline-Raisin
+  study's reach (Dec 11, 2026): 0.043 m3/s of 11 C dewatering set in the `.b01` alone moved the hydraulics and left
+  the reach within 0.04 C of the baseline; with the same flow in the `.bc01` too, the cell below ran 2.5 C cooler, as
+  the study's own plan with the flow in its `.u##`. 0.5.0 read this as "the engine takes a lateral's water from the
+  `.bc##`". The withdrawal tests (below, 2c) refine it: the engine books as much water as the hydraulics carried
+  through the lateral, and the sign of the `.bc##` series decides how, an inflow at the lateral's temperature
+  boundary (positive) or an outflow at the cell's own temperature (negative). With the `.bc##` empty (0), the
+  Saline lateral was booked as neither. So both files must agree, which the wrapper holds them to. An upstream flow
+  hydrograph has no `.bc##` flow series (the engine takes it from the hydraulics), nor does a groundwater
+  interflow; whether the engine carries a groundwater interflow's water at all hasn't been checked.
 - **Output rows are step averages.** `.wq##.hdf`'s cell values, labelled at step times, are averages over the step,
   not states; the restart holds the state. The wrapper reports the restart's state.
 - **The cell output file** (`.wq##.hdf`, read from the engine's output on the Saline and Bald Eagle models):
@@ -101,6 +109,64 @@ from a driver, and gives back temperature in each water quality cell.
   float32, columns as `Constituent List` beside them; also `US Boundary` and `DS Boundary` series and, per
   constituent, `Concentrations/Constituents/<name>` (time by the boundary and cells). `wq.read_series` reads it by
   cell name.
+- **The binary output** (`.wq##`, little-endian, read from 7.0.1's own files): a header of 32-character labels,
+  each followed by its value (`FIRST TIME SERIES POINTER`, the first row's 4-byte word counted from 1; `TIME SERIES
+  POINTER OFFSET`, a row's length in words plus one; `VERSION` 2008 1 11; `STARTING DATE`, 12 characters;
+  `STARTING TIME`, 4; the numbers of storage areas, reaches and variable groups); the variable groups (`VG TIME
+  SERIES OVERALL`: `Time` in `DOUBLE PRECISION DAYS`; `VG CROSS SECTIONS (XS)`: each variable's 32-character name and
+  32-character units: the constituents, then `Depth` m, `Velocity` m/s, `Shear Velocity` m/s, `Flow` m3/s, `Slope`
+  m/m, `Top Width` m, `Surface Area` m2, `Volume` m3, `Salinity` ppt, the met as the cells took it, the kinetics'
+  derived variables, and the pathways asked for, each listed twice, the second column always 0); each reach (river
+  and reach, 16 characters each, and its record count) and its records (a label, the cell number, the upstream and
+  downstream station, 16 characters each or `US Boundary`/`DS Boundary`, 32 empty bytes and a float32: the cell's
+  length, below); then `START OF TIME SERIES DATA` and the rows, each the time in days (float64) and every record's
+  variables (float32). A reach's records are its upstream boundary, its cells in order and its downstream boundary;
+  the boundary records carry the constituents, and their hydraulics are 3.4028235e38 (no value). No storage area
+  group is written when the plan has none; one with storage areas hasn't been read. Each row's time is nominal (to
+  the step), and the rows are the `.wq##.hdf`'s, at the same times, for hourly and 15-minute output. A cell's
+  `Depth` is its `Volume` over its `Surface Area`, and its `Top Width` the downstream face's.
+- **The engine's cell length is the cross section's `ZSTRT`, not the reach length.** The length in each cell's
+  record, and the one its `Volume` and `Surface Area` use, is `Geometry/GeomPreprocess/XSEC Properties/ZSTRT` of the
+  cell's upstream cross section: the start elevation of that cross section's property tables (Saline: 215 to 247 m
+  against reach lengths mostly of 150 m, 1.39 to 4.40 times, 29,468 m in all against 18,750 m; Nutrient: about
+  1,676 m against 420 to 850 m). On Saline at the end of 25 Jun 2025 the engine held 326,101 m3 of water under
+  385,604 m2 of surface, where the same cells at their reach lengths hold 181,053 m3 under 230,705 m2. A cell's volume is
+  the mean of its two faces' flow areas times that number, and its surface area the mean of their top widths times
+  it, at every row (Saline, 117 of 126 cells within 0.1% at day 62.5, all but one within 2%; `test_saline_output_volumes_from_the_geometry`).
+  Doubling the reach lengths (`SLGCH`, `SLGV`, and the `.x##`'s left, channel and right lengths) changed nothing in
+  the engine's output, bit for bit; nor did changing the attributes' `HP Start Elev`; halving `ZSTRT` alone halved
+  the surface areas exactly and moved temperature by up to 2.08 C (Nutrient, one day). The engine's strings list the
+  property table names as `ZMN ZSTRT ZINC`, so it appears to read the table's start elevation where it means the
+  length. This is a defect in HEC-RAS 7.0.1's engine, not in the wrapper, and it bears on the heat budget: the
+  surface the atmosphere exchanges heat across, and the water that heat is spread over, are both scaled by
+  elevation over length, so cells in high country hold far more water and surface than the river does, and cells
+  near sea level far less. The wrapper reports the engine's numbers as they are (`channel_water__volume`,
+  `wq_hydraulics`) and does not correct them; what to do about it is open (below, Limits).
+- **Output at every step.** `Output Interval` set to the step (in days, as Python's `repr`, so that 600 s is
+  `0.006944444444444444`: twelve digits gave stamps such as 00:19:59 and an extra row) gives a row at every step in
+  the binary output, with the same temperature as hourly output at the times both have (identical). In the
+  `.wq##.hdf` at every step a row is left out and the stamps run a row ahead, so with `output_every_step` the
+  wrapper reads the binary. `Output All Steps = T` also garbles the `.wq##.hdf`'s stamps and isn't used. At every
+  step a cell's `Flow` is the hydraulics' a step earlier (within 0.002 m3/s on Nutrient); at hourly output it is the
+  plan HDF's at the row's time.
+- **Pathways.** Each kinetics library's `Pathways` table in the plan HDF (`Event Conditions/Water Quality/Kinetics
+  Libraries/<library>/Pathways`: `Pathway Name`, `Output`) says which the engine writes; with `Output` = 1 it writes
+  them to the binary output (above) and to the `.wq##.hdf` (`Pathway Fluxes`), at the `Output Interval`
+  (`Pathway Time Step(d)` changes nothing that was seen). `TemperatureEnergyBudget` has twelve: `q_net`,
+  `q_solar0`, `q_latent`, `q_sensible`, `q_longwave_up`, `q_longwave_down`, `TeqC`, `Ta-Tw`, `Esat-Eair`, `Wind
+  Function`, `Richardson Number`, `Richardson Function`. The `.wq##.hdf` lists them with blank units. The heat terms
+  are W m-2: `q_solar0` is the shortwave the cell took, equal to its `Solar Radiation` (W/m2) at every row and cell,
+  and `q_net` = `q_solar0` + `q_longwave_down` + `q_longwave_up` + `q_latent` + `q_sensible` (within 5e-5 W m-2 on
+  Nutrient), positive into the water (`q_longwave_up` and, mostly, `q_latent` are negative).
+- **The continuity summary.** `System Summary = T` in the `.bc##` makes the engine print a water table to its
+  message file, a row per step: the time in days (six decimals), the water in all cells, then over the step the
+  reaches' inflows and outflows, the lateral inflows and outflows, and the continuity error, all m3, to six or four
+  significant digits. The water in cells is the sum of the binary output's cell volumes at the same time (within
+  6.4e-5 on Nutrient; a few rows take their hydraulics a step apart), so it carries the cell length above. Its
+  continuity error is large while a run starts (444 m3 in Nutrient's first 600 s step, as the laterals ramp in from
+  the restarted window's first row) and small after (within 2 m3 a step on day 2).
+- **None of these changes a result.** Pathways, the summary, output at every step and `Output All Steps` each left
+  the restart state bit-identical (Nutrient, and `scripts/wq_outputs_test.py`).
 
 ## Test models
 
@@ -164,6 +230,59 @@ from 10 to 100). In a reach that keeps its water longer than a window, these rou
 window. Where the hydraulic restart is only close (1D models whose restart keeps flows in single precision), temperature
 also carries the hydraulics' differences: 3.6e-5 deg C after two days on Bald Eagle.
 
+## Withdrawals (found)
+
+A withdrawal is a negative flow on a point or uniform lateral inflow. hecras-bmi writes it with its sign into both
+the `.b##` and the `.bc##`; a negative flow on any other flow boundary (an upstream end, an internal hydrograph, a
+2D line) is refused. Tests on the unsteady Nutrient model, one day, fixed 600 s steps, through the BMI with the
+continuity summary on, a withdrawal of 0.05 m3/s on the uniform lateral 13.18 - 12.75 (`scripts/wq_lateral_signs_test.py`,
+Dec 12, 2026):
+
+- **2a. Heat leaves at the cell's temperature.** With the lateral's temperature boundary set to 0 C and to 40 C,
+  the two runs' temperatures are identical at every cell (largest difference 0.0 C). The withdrawal changes the
+  reach (by up to 3.74 C against the run without it, as less water carries the inflow's heat), but the boundary
+  temperature of a withdrawal plays no part: the engine takes water out at the temperature of the cell it leaves.
+- **2b. The engine books it as a lateral outflow.** The summary's lateral outflows are 630 m3 a step with the
+  withdrawal and 600 without (the model's own -1 m3/s lateral at 5.95 - 5.10): 30 m3, which is 0.05 m3/s times
+  600 s, at every step after the first hour. Lateral inflows are unchanged (600 m3). In the first hour of the first
+  window the laterals ramp in, as the first hydraulic row has them at 0.
+- **2c. Amount from the hydraulics, direction from the `.bc##`** (by hand, with the files edited after the BMI
+  wrote them, since the BMI refuses files that disagree). The withdrawal in the `.b02` only (the `.bc02` series
+  positive): the engine booked it as a lateral inflow of -30 m3 a step at the boundary's temperature (inflows 570
+  m3, outflows 600), and temperatures differed from the run with both files negative by up to 1.10 C. The
+  withdrawal in the `.bc02` only (the `.b02` positive, 1 m3/s): the 600 m3 a step the hydraulics carried in were
+  booked as an outflow of -600 m3, cancelling the other lateral's 600 (outflows about 0), and temperatures differed
+  by 0.88 C. So the engine's lateral volume is the hydraulics', and its treatment follows the `.bc##`'s sign.
+- **2d. A withdrawal larger than the river** (0.80 m3/s against an upstream inflow of 0.75 m3/s; 60 s steps, as at
+  600 s the engine's Courant limit cut the step to 197 s and the wrapper stopped). HEC-RAS 7.0.1 doesn't stop it: it
+  ran to the end, reported an overall volume accounting error of 432.9% (61,000 m3), and the flow below the lateral
+  settled at 0.031 m3/s, so it took water the reach didn't have. The water quality engine ran too, booking the full
+  withdrawal (108 m3 a 60 s step from the second hour), with a continuity error of 532 m3 in its first step and 15 m3
+  in its last. At 0.74 m3/s (just under the inflow) HEC-RAS's volume error was 0.62% (13,740 m3) and the engine's
+  about 6 m3 a 60 s step. Neither engine caps a withdrawal at what the river carries; the caller must
+  (Basin Ledger's design: a share of the previous day's flow, or a passby flow).
+
+## Plans with 2D areas (found)
+
+HEC-RAS 7.0.1's water quality is 1D. To see what it does on a plan with 2D areas, `tools/linked_temperature.py`
+added water temperature (energy budget, met as in `tools/bald_eagle_temperature.py`, kinetics from the Nutrient
+Example) to HEC's linked 1D/2D Bald Eagle plan (`BaldEagleDamBrk` p13, "PMF with Multi 2D Areas": a river linked by
+lateral structures to three 2D areas and three storage areas), cut to one day, and it was run in Windows HEC-RAS
+7.0.1 (`hecras-bmi-stage compute`, Dec 12, 2026):
+
+- Ras.exe ran the hydraulics and wrote a `.bc13` for the 1D river alone: 192 faces and 191 cells, no junctions, the
+  upstream end and the seven laterals; nothing for the storage areas, the 2D areas or the lateral structures that
+  join them. Its own water quality run stopped on the `.bc##` fault above.
+- The engine, given that `.bc13` repaired, read it and then stopped reading the hydraulics: "Number of storage
+  areas in hydrodynamics file does not match the number in the geometry preprocessor file. recompute the
+  hydrodynamics", "Error reading hydrodynamics information". The geometry tables
+  (`Geometry/GeomPreprocess/Storage Areas/NSAC`) count six, the three storage areas and the three 2D areas; the
+  results have three storage areas.
+
+So water quality doesn't run on a plan with 2D areas in 7.0.1, and hecras-bmi refuses `[water_quality]` on one at
+`initialize`, naming its 2D areas and the engine's message. A plan whose 2D areas are joined to the river would also
+leave the water that passes through them out of the heat budget, if it ran.
+
 ## BMI variables
 
 | Variable | Grid | Units | |
@@ -176,6 +295,8 @@ also carries the hydraulics' differences: 3.6e-5 deg C after two days on Bald Ea
 | `atmosphere__cloud_cover_fraction` | met datasets | 1 | **input** and output |
 | `atmosphere_bottom_air_flow__speed` | met datasets | m s-1 | **input** and output |
 | `atmosphere_bottom_air__pressure` | met datasets | Pa | **input** and output |
+| `channel_water__volume` | water quality cells | m3 | the engine's cell volume at the window's end (its binary output's row there; NaN if it wrote none); uses the engine's cell length (above) |
+| `channel_water_surface__area` | water quality cells | m2 | the engine's cell surface area at the window's end, as the volume |
 
 - **Cells** are points midway between the cross sections at their ends, named `river/reach/RS - RS`.
   Temperature boundaries are named `river/reach/RS` (upstream) or `river/reach/RS - RS` (laterals), at the cross
@@ -223,11 +344,55 @@ the engine wrote.
 
 Joined daily series reproduce the unbroken run's: the Nutrient model's restart test (below) compares them.
 
+## The engine's own outputs
+
+Three settings in `[water_quality]` ask the engine for more than temperature; none changes a result.
+
+```toml
+pathways = ["q_net", "q_solar0", "q_longwave_down", "q_longwave_up", "q_latent", "q_sensible"]
+summary = true                  # the water continuity table, a row per step
+output_every_step = true        # output at every computation step, not the .bc's Output Interval
+```
+
+- **`HecRasBmi.wq_hydraulics(window=-1)`** returns `(times, values)`: `values` holds `volume` (m3),
+  `surface_area` (m2), `flow` (m3 s-1) and `depth` (m), each `[time, cell]` in the cells' order, from the engine's
+  binary output, single precision. They are the engine's: its volume and surface area use its cell length (above),
+  not the geometry's, and its flow is the downstream face's. Times as `wq_series`. Always available.
+- **`HecRasBmi.wq_pathways(window=-1)`** returns `(times, {name: values[time, cell]})` for the pathways named. The
+  energy budget's heat terms are W m-2, positive into the water, and `q_net` is the sum of the other five.
+- **`HecRasBmi.wq_summary(window=-1)`** returns `(times, columns)`, a row per step, from the message file:
+  `cells`, `reach_in`, `reach_out`, `lateral_in`, `lateral_out` and `error`, m3 (over the step, except `cells`).
+- **`output_every_step`** writes a row at every step (600 s: 144 a day); `wq_series` then reads the binary output,
+  since the engine's `.wq##.hdf` drops a row at that interval. On Saline's 60 s steps that is 1,440 rows a day of
+  126 cells and 16 or more variables, about 12 MB a day through the VM share.
+- With `keep_wq = true` each window's binary output (`<project>.wq##.<start>`) and message file
+  (`<project>.wq_msg##.<start>`) are kept beside its `.wq##.hdf`, and these methods read any window.
+- `hecras_bmi.wq.read_output(path, layout)` and `read_summary(path)` read the files outside the BMI.
+
+`scripts/wq_outputs_test.py` runs a plan with these off and on and checks: the state at each window's end
+bit-identical, the temperatures equal at the shared times, `q_net` equal to its parts, the summary's water equal to
+the cells' volumes. On Nutrient (two daily windows, 600 s steps): bit-identical, temperature differences 0.0,
+`q_net` within 4.9e-5 W m-2 of its parts (from -206 to 589 W m-2), the summary within 6.4e-5 of the volumes.
+On the Saline-Raisin study's plan 03 (two daily windows, 60 s steps, 1,440 rows a day of 126 cells): the same, the
+summary within 6.6e-5, the engine's continuity error from -2.2 to 30 m3 a step on day 1 and 1.3 to 7.6 on day 2. Its
+heat terms on 25 Jun 2025, averaged over the day and the reach: `q_net` 54 W m-2 (-326 to 290), `q_solar0` 99
+(to 256), `q_longwave_down` 425, `q_longwave_up` -434, `q_latent` -26 (to -157), `q_sensible` -10 (-100 to 6).
+With these off, 0.6.0 runs Saline bit-identical to 0.5.0: `scripts/saline_lateral_test.py` over 3 days under both,
+the 792 datasets of the kept `.wq##.hdf` files and the restart files identical (Dec 12, 2026).
+
 ## Limits
 
 - Water quality needs Windows: natively, or a Parallels VM from macOS (`prlctl`). Each window starts the engine
   once; in the VM on an Apple silicon Mac under x64 emulation that is seconds to tens of seconds.
-- SI-unit `.bc##` files only, for now. 1D only (HEC-RAS 7.0.1's water quality is 1D).
+- SI-unit `.bc##` files only, for now. 1D only: a plan with 2D areas is refused (above).
+- **The engine's cell length** is its cross section's `ZSTRT`, not the reach length (above): its volumes and surface
+  areas, and so its heat budget, are scaled by that ratio in every cell. The wrapper reports what the engine does
+  and corrects nothing. A workaround (for example rewriting `ZSTRT` in each window's plan HDF to the cell's length,
+  which moved temperature by up to 2 C in a test, or adjusting the property tables to match) would change HEC's
+  engine's input and is not done; it is open.
+- Neither HEC-RAS nor the water quality engine caps a withdrawal at the river's flow (above, 2d).
+- The binary output of a plan with storage areas isn't read yet (`channel_water__volume` and the surface area stay
+  NaN there, and `wq_hydraulics` raises).
 - The step must stay under the cells' Courant limit for the whole run.
 - The template `.bc##` comes from one Windows HEC-RAS run of the plan with water quality on (Ras.exe, the
   interface).

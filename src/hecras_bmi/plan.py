@@ -117,15 +117,24 @@ def find_series(lines: list[str]) -> list[Series]:
 
 
 def fmt8(v: float) -> str:
-    """A value in an 8-character .b field, with as many decimals as fit (HEC writes 1075.53, 25500, .0001)."""
+    """A value in an 8-character .b field, with as many decimals as fit (HEC writes 1075.53, 25500, .0001).
+
+    Trailing zeros are stripped only after a decimal point: a whole number keeps its zeros (2571050, not 257105).
+    Past eight characters, scientific notation with as many decimals as fit (-1.2E+07)."""
     if abs(v - round(v)) < 1e-9 and len(str(int(round(v)))) <= W:
         return str(int(round(v))).rjust(W)
     for d in range(6, -1, -1):
-        t = f"{v:.{d}f}".rstrip("0").rstrip(".")
+        t = f"{v:.{d}f}"
+        if "." in t:
+            t = t.rstrip("0").rstrip(".")
         t = t.replace("0.", ".", 1) if t.startswith("0.") else t.replace("-0.", "-.", 1)
         if len(t) <= W:
             return t.rjust(W)
-    return f"{v:.2E}".rjust(W)
+    for d in (2, 1, 0):
+        t = f"{v:.{d}E}"
+        if len(t) <= W:
+            return t.rjust(W)
+    raise ValueError(f"{v!r} doesn't fit an 8-character .b field")
 
 
 def window_pairs(pairs: list[tuple[float, float]], t0: float, t1: float) -> list[tuple[float, float, bool]]:
@@ -439,6 +448,8 @@ def _patch_rain(h: h5py.File, w: Window, src: h5py.Group) -> None:
 FLOW_KINDS = ("Upstream Flow Hydrograph", "Flow Hydrograph", "Lateral Inflow Hydrograph", "Lateral Inflow Time Series",
               "Uniform Lateral Inflow")
 
+_LATERAL = re.compile(r"^(Uniform )?Lateral Inflow")
+
 # plan-HDF boundary groups by the kind of series they hold
 _HDF_KIND = {"Flow Hydrographs": "flow", "Lateral Inflow Hydrographs": "flow", "Uniform Lateral Inflow Hydrographs": "flow",
              "Stage Hydrographs": "stage", "Ground Water Inflows": "groundwater"}
@@ -473,6 +484,11 @@ class Boundary:
     kind: str = "flow"
     si: float = 1.0
     hdf_si: float = 1.0
+
+    @property
+    def lateral(self) -> bool:
+        """A point or uniform lateral inflow (a .b## ``Lateral Inflow`` or ``Uniform Lateral Inflow`` series)."""
+        return bool(self.b_header and _LATERAL.match(self.b_header.strip()))
 
     @property
     def id(self) -> str:

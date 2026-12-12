@@ -122,7 +122,10 @@ step = 600                      # fixed computation step, seconds, under the cel
 kinetics = "win/BaldEagle.p01.hdf"   # that Windows run's plan HDF, if the preprocessed plan lacks the kinetics
 runner = "auto"                 # native (Windows) or parallels (macOS host)
 vm = "Windows 11"               # the Parallels VM; the run folder must be under the home folder
-keep_wq = false                 # keep each window's cell output (.wq##.hdf) in run_dir/wq_results
+keep_wq = false                 # keep each window's output (.wq##.hdf, .wq##, .wq_msg##) in run_dir/wq_results
+pathways = ["q_net"]            # kinetics pathways to write: the energy budget's heat terms, W m-2
+summary = false                 # the engine's water continuity table, a row per step
+output_every_step = false       # the engine's output at every step, not the .bc's output interval
 ```
 
 The `.bc##` comes from running the plan once, with water quality on, in Windows HEC-RAS 7.0.1. Each window then
@@ -131,8 +134,16 @@ runs on that window's hydraulics from the previous window's water quality restar
 output at the `.bc`'s output interval) comes from `m.wq_series()`: `(times, values[time, cell])`, times in seconds
 since the plan's start, after the window's start up to its end, so daily windows join into one series. With
 `keep_wq = true`, `m.wq_series(k)` reads any window `k`, not only the last. Humidity is an input as vapour pressure
-in Pa (the `.bc##` holds it in mb, whatever unit the `.w##` file gives). `docs/water-quality.md` has how it works
-and the restart tests.
+in Pa (the `.bc##` holds it in mb, whatever unit the `.w##` file gives).
+
+The engine's own numbers come out too, without changing a result: `channel_water__volume` and
+`channel_water_surface__area` at the window's end, and per window `m.wq_hydraulics()` (each cell's volume, surface
+area, flow and depth at every output), `m.wq_pathways()` (the heat terms named in `pathways`, W m-2, positive into
+the water) and `m.wq_summary()` (the engine's water continuity, m3 a step). HEC-RAS 7.0.1's engine takes a cell's
+length as its cross section's `ZSTRT` (its property tables' start elevation), not the reach length, so its volumes
+and surface areas, and its heat budget, differ from the geometry's; the wrapper reports them as they are. A
+withdrawal is a negative flow on a lateral inflow; the engine takes its heat out at the cell's temperature.
+`docs/water-quality.md` has how it works, what was found and the tests.
 
 ### A new project
 
@@ -181,6 +192,7 @@ this way ran bit-identical to the one the study staged by hand (`docs/staging.md
 | `cell_water__precipitation_depth` (`_last_update`) | 2D cells | m | rain each cell took, from HEC-RAS's cumulative depths; plans with gridded rain or a precipitation hydrograph on a 2D area |
 | `cell_water__infiltration_depth` (`_last_update`) | 2D cells | m | plans with infiltration |
 | `channel_water__temperature` | water quality cells (points) | deg_C | with `[water_quality]` |
+| `channel_water__volume`, `channel_water_surface__area` | water quality cells | m3, m2 | with `[water_quality]`: the water quality engine's own, at the window's end (its cell length is HEC-RAS 7.0.1's `ZSTRT`: `docs/water-quality.md`) |
 | `boundary_water__temperature` | temperature boundaries (points) | deg_C | **input** and output, with `[water_quality]`: upstream ends and lateral inflows (a lateral inflow at a set temperature is a point source of heat) |
 | `atmosphere_bottom_air__temperature`, `atmosphere_bottom_air_water~vapor__partial_pressure` (Pa), `land_surface_radiation~incoming~shortwave__energy_flux` (W m-2), `atmosphere__cloud_cover_fraction`, `atmosphere_bottom_air_flow__speed`, `atmosphere_bottom_air__pressure` (Pa) | met datasets (points) | | **inputs** and outputs, with `[water_quality]` |
 
@@ -192,15 +204,15 @@ this way ran bit-identical to the one the study staged by hand (`docs/staging.md
   74000`, `Connection/LockhavenTo190`), or HEC-RAS's own boundary name (`2D: BaldEagleCr BCLine: Upstream Inflow`,
   `River: Bald Eagle  Reach: Loc Hav  RS: 138154.4`).
 - **Inputs.** Flow boundaries are upstream and internal flow hydrographs, 2D boundary-line inflows, and point and
-  uniform lateral inflows; stage boundaries are stage hydrographs; gates are each gate's opening series; groundwater
+  uniform lateral inflows (a negative flow, a withdrawal, on laterals only); stage boundaries are stage hydrographs; gates are each gate's opening series; groundwater
   interflows are the groundwater stage series HEC-RAS computes the exchange from; rain is each 2D cell's. Setting one
   replaces its series with that value, constant over each following update, until set again. HEC-RAS takes the
   value as written in its files (eight characters in the `.b##`, single precision in the plan HDF), and reading the
   input back gives that value, so the water booked is the water RAS took. The `.b##` holds U.S. customary units
   (cfs, feet) in an SI plan too, and the wrapper converts at the file, so inputs and outputs are SI in either
   (`docs/hecras-notes.md`, "Units in the `.b##`"; hecras-bmi 0.4.0 and earlier were 35.3147 times off for flows in
-  an SI plan). With `[water_quality]`, a flow set on a lateral inflow is written into the `.bc##` too, which the
-  water quality engine takes the lateral's water from (`docs/water-quality.md`). Gates are named by their structure
+  an SI plan). With `[water_quality]`, a flow set on a lateral inflow is written into the `.bc##` too, whose sign the
+  water quality engine takes to book the lateral's water as an inflow or a withdrawal (`docs/water-quality.md`). Gates are named by their structure
   (`Inline Structures/Bald Eagle Loc Hav 81500/Gate #1`), interflows by HEC-RAS (`River: Fall River  Reach: Upper
   Reach  RS: 10.3 to 9.9`, `SA: Upper Pond`) and placed midway along their reach or at the storage area.
 - **Rain.** Setting rain rewrites the plan's precipitation raster as one value per 2D cell, keeping every other
@@ -229,8 +241,10 @@ this way ran bit-identical to the one the study staged by hand (`docs/staging.md
   offered; groundwater interflow volumes are the flow integrated at the plan's output interval, not at each
   computation step.
 - No `mark()` yet: volumes come since the start and over the last update.
-- Water quality: Windows only (natively, or a Parallels VM from macOS); SI-unit models only so far; a fixed step under
-  the Courant limit; temperature is the only constituent offered as a variable. Restarted, temperature is within
+- Water quality: Windows only (natively, or a Parallels VM from macOS); SI-unit 1D models only so far (a plan with 2D
+  areas is refused: HEC-RAS 7.0.1's engine stops on one); a fixed step under the Courant limit; temperature is the
+  only constituent offered as a variable. HEC-RAS 7.0.1's engine sizes each cell by its cross section's `ZSTRT`, not
+  its length (reported, not corrected). Neither engine caps a withdrawal at the river's flow. Restarted, temperature is within
   1e-5 deg C of the unbroken run at each window's end: the engine takes initial conditions as 8-character text.
 
 ## Tests
@@ -249,7 +263,9 @@ The staged names and plans are listed in `tools/stage_model.py`. The engine isn'
 examples are, staged and preprocessed, in `tests/data/models` (8.4 MB: `baldeagle-1d`, `mixed-stage`,
 `groundwater`, and `nutrient-si`, an SI plan with every 1D boundary kind but gates, from `tools/si_units_probe.py`);
 the 2D ones are too large to keep here. `scripts/saline_lateral_test.py` runs the Saline-Raisin study's dewatering
-set through the BMI against the study's own plan with it (the study's staged plans, the VM).
+set through the BMI against the study's own plan with it (the study's staged plans, the VM);
+`scripts/wq_outputs_test.py` runs a plan with the water quality engine's own outputs off and on, and
+`scripts/wq_lateral_signs_test.py` tests withdrawals on a lateral (the VM).
 
 CI runs the tests that need no HEC-RAS on Linux, macOS and Windows, and on Linux, with HEC-RAS 7.0.1's Linux engine
 taken out of HEC's installer (`scripts/extract_linux_engine.py`), the whole suite on the four small examples and

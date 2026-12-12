@@ -20,4 +20,8 @@ VM below: `docs/staging.md`); running windows with the Windows engine is not sup
 
 Water quality (optional) runs HEC-RAS 7.0.1's Windows water quality engine, `RasWaterQuality.exe`, which has no Linux
 build: natively on Windows, or on macOS in a Parallels Windows 11 VM (Apple silicon, x64 emulation) through
-`prlctl exec`. Tested in the VM only, on SI-unit models (HEC's Nutrient Example, made unsteady); `docs/water-quality.md`.
+`prlctl exec`. Tested in the VM only, on SI-unit 1D models (HEC's Nutrient Example made unsteady, the Saline-Raisin
+study's reach); `docs/water-quality.md`. 7.0.1's `RasWaterQuality.exe` is the same file as 7.0.2's (SHA-256
+`cedd73f3...82701`). Found in it: each cell's length is taken as its cross section's `ZSTRT`, not the reach length;
+it stops on a plan with 2D areas; its `.wq##.hdf` is out by a row at an output interval of one step (the binary
+`.wq##` isn't).

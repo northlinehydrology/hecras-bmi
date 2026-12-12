@@ -1,5 +1,45 @@
 # Changelog
 
+## Unreleased
+
+- **The water quality engine's own hydraulics, heat terms and continuity.** New outputs `channel_water__volume` (m3)
+  and `channel_water_surface__area` (m2) on the water quality cell grid: the engine's values at the window's end.
+  `HecRasBmi.wq_hydraulics(window)` gives each cell's volume (m3), surface area (m2), flow (m3 s-1) and depth (m) at
+  every output, read from the engine's binary output (`.wq##`, whose format is now written down: `wq.read_output`).
+  `[water_quality]` takes three settings that change no result (the state bit-identical, on Nutrient and on the
+  Saline-Raisin study's reach): `pathways`, kinetics pathways the engine writes, read by `wq_pathways` (the energy
+  budget's `q_net`, `q_solar0`, `q_longwave_down`, `q_longwave_up`, `q_latent`, `q_sensible` in W m-2, positive into
+  the water; `q_net` is the sum of the other five); `summary`, the engine's water continuity table, read by
+  `wq_summary` (m3: the water in cells, and over each step the reach and lateral inflows and outflows and the
+  continuity error; `wq.read_summary`); and `output_every_step`, output at every computation step (the engine's
+  `.wq##.hdf` drops a row at that interval, so `wq_series` then reads the binary). `keep_wq` keeps each window's
+  `.wq##` and `.wq_msg##` too. `scripts/wq_outputs_test.py` checks all of it on a plan.
+- **Found: HEC-RAS 7.0.1's water quality engine takes each cell's length as its cross section's `ZSTRT`** (the start
+  elevation of its property tables), not the reach length: its cell volumes and surface areas, and so its heat budget,
+  are scaled by that ratio (1.39 to 4.40 on Saline, about 2 to 4 on Nutrient). Doubling the reach lengths changed
+  nothing in its output; halving `ZSTRT` halved its surface areas and moved temperature by up to 2.08 C. The wrapper
+  reports the engine's numbers and corrects nothing; `docs/water-quality.md` has the evidence.
+- **Withdrawals.** A negative flow is taken on point and uniform lateral inflows only, written with its sign into the
+  `.b##` and the `.bc##`; a negative flow on any other flow boundary (an upstream end, an internal hydrograph, a 2D
+  line) is refused. Tested (`scripts/wq_lateral_signs_test.py`): the engine takes a withdrawal's heat out at the
+  cell's own temperature (its boundary at 0 C or 40 C gives identical temperatures) and books it as a lateral
+  outflow, its flow times the step. It books as much water as the hydraulics carried through a lateral, as an inflow
+  or an outflow by the sign of the `.bc##` series (both files must agree; the wrapper holds them to it). Neither
+  HEC-RAS nor the engine stops a withdrawal larger than the river (HEC-RAS reported a 433% volume error and ran on).
+- **Water quality is refused on a plan with 2D areas.** On HEC's linked 1D/2D Bald Eagle plan with water temperature
+  added (`tools/linked_temperature.py`), Ras.exe wrote a `.bc##` for the river alone and the engine stopped reading
+  the hydraulics ("Number of storage areas in hydrodynamics file does not match the number in the geometry
+  preprocessor file"): its geometry tables count each 2D area as a storage area. `initialize` now refuses
+  `[water_quality]` on such a plan, naming its 2D areas.
+- **Fix: large flows in the `.b##`.** `plan.fmt8` stripped trailing zeros from whole numbers too, so a value set
+  through the BMI that the eight characters round to a whole number ending in zeros lost them: 2,571,050.4 cfs was
+  written `257105`, -257,100.4 as `-2571` and 100,000,000.5 as `1`; a value past eight characters could overflow the
+  field (`-1.23E+07`). Whole numbers now keep their zeros and scientific notation takes as many decimals as fit
+  (`-1.2E+07`). Only values of a million or more (100,000 or more for negative ones) in the `.b##`'s units were
+  affected.
+- RasWaterQuality.exe in HEC-RAS 7.0.1 is the same file as 7.0.2's (SHA-256 `cedd73f3...82701`): no difference
+  in its strings.
+
 ## 0.5.0 (2026-12-12)
 
 - **Behaviour change for SI plans: the `.b##` is converted at the file.** HEC-RAS 7.0.1 holds every series in the

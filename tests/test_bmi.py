@@ -153,6 +153,20 @@ def test_linked_1d_2d(make_bmi):
     assert not any(f.stat().st_size > 50e6 for f in m.run_dir.iterdir())
 
 
+def test_water_quality_is_refused_on_a_plan_with_2d_areas(tmp_path):
+    """HEC-RAS 7.0.1's water quality engine is 1D: on the linked 1D/2D plan it is refused at initialize, with the
+    plan's 2D areas named, before anything else is read (docs/water-quality.md, "Plans with 2D areas")."""
+    from conftest import ENGINE, _plan
+    from hecras_bmi import HecRasBmi
+
+    plan = _plan("baldeagle-1d2d")
+    toml = tmp_path / "wq.toml"
+    toml.write_text(f'plan = "{plan}"\nengine = "{ENGINE}"\nrun_dir = "{tmp_path / "run"}"\n'
+                    "[water_quality]\nstep = 600\n")
+    with pytest.raises(ValueError, match=r"has 2D flow areas \(193, 194, LockHaven\).*water quality is 1D"):
+        HecRasBmi().initialize(str(toml))
+
+
 def test_stage_boundary(make_bmi):
     m = make_bmi("mixed-stage", time_step=6 * 3600.0)
     s = "boundary_water_surface__elevation"
@@ -331,3 +345,58 @@ def test_si_plan_bc_must_agree_with_the_b(tmp_path):
     b.write(tmp_path / "bad.bc02")
     with pytest.raises(ValueError, match="other water than the hydraulics"):
         _wq_bmi(tmp_path, tmp_path / "bad.bc02")
+
+
+def test_negative_flow_only_on_laterals(make_bmi):
+    """A withdrawal is a negative flow on a point or uniform lateral inflow; an upstream end can't take one (it would
+    draw through the model's door, not from a reach). Laterals keep their sign in the .b##, as HEC-RAS takes it."""
+    m = make_bmi("nutrient-si")
+    ids = m.object_ids(m.get_var_grid(QB))
+    with pytest.raises(ValueError, match="not a lateral inflow"):
+        m.set_value_at_indices(QB, np.array([0]), np.array([-0.1]))
+    with pytest.raises(ValueError, match="not a lateral inflow"):
+        m.set_value(QB, np.array([-0.1, 1.0, 1.0, -1.0, 0.5]))
+    assert m.get_value_ptr(QB)[0] == pytest.approx(0.75, rel=2e-5)   # nothing held from the refused calls
+    m.set_value_at_indices(QB, np.array([1, 3, 4]), np.array([-0.05, -2.5, -0.0429644]))
+    assert m.get_value_ptr(QB)[[1, 3, 4]] == pytest.approx([-0.05, -2.5, -0.0429644], rel=1e-5)
+    m.update()
+    xs, _ = _results(m)
+    xids = m.object_ids(m.get_var_grid(WS))
+    assert xs["Flow Lateral"][xids.index("Chester Creek/Upstream Reach/8.5")] == pytest.approx(-0.0429644, rel=1e-5)
+    assert m.get_value_ptr(B_VOL + "_last_update")[4] == pytest.approx(-0.0429644 * DAY, rel=1e-5)
+    assert ids[0].endswith("RS: 13.6")
+
+
+def test_wq_output_options_are_checked(tmp_path):
+    """The engine's own outputs are asked for in [water_quality]; a pathway the plan's kinetics lack, or a flag
+    that isn't true or false, is refused at initialize."""
+    from conftest import ENGINE, _plan
+    from hecras_bmi import HecRasBmi
+
+    plan = _plan("nutrient-si")
+
+    def init(extra):
+        toml = tmp_path / "wq.toml"
+        toml.write_text(f'plan = "{plan}"\nengine = "{ENGINE}"\nrun_dir = "{tmp_path / "run"}"\n[water_quality]\n'
+                        f'step = 600\nrunner = "native"\n{extra}\n')
+        m = HecRasBmi()
+        m.initialize(str(toml))
+        return m
+
+    with pytest.raises(ValueError, match="no pathway \\['q_nett'\\]"):
+        init('pathways = ["q_net", "q_nett"]')
+    with pytest.raises(ValueError, match="summary must be true or false"):
+        init('summary = "yes"')
+    with pytest.raises(ValueError, match="pathways must be a list"):
+        init('pathways = "q_net"')
+    m = init('pathways = ["q_net", "q_latent"]\nsummary = true\noutput_every_step = true')
+    w = m._wq
+    assert (w.pathways, w.summary, w.every_step) == (["q_net", "q_latent"], True, True)
+    for name, units in (("channel_water__volume", "m3"), ("channel_water_surface__area", "m2")):
+        assert name in m.get_output_var_names() and name not in m.get_input_var_names()
+        assert m.get_var_units(name) == units
+        assert m.get_var_grid(name) == m.get_var_grid("channel_water__temperature")
+        assert np.all(np.isnan(m.get_value_ptr(name)))           # none until a window has run
+    with pytest.raises(ValueError, match="no window has run"):
+        m.wq_hydraulics()
+    m.finalize()
