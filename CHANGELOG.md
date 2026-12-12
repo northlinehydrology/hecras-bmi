@@ -1,5 +1,32 @@
 # Changelog
 
+## Unreleased
+
+- **A saved run continues under a later end.** `load_state` takes a run saved under a plan in the same plan staged
+  again by Ras.exe with only its end later, to run past the old end (as hechms-bmi 0.3.0 allows). The plan HDF,
+  `.b##` and `.bc##` are now compared by content (`hecras_bmi.state`): a SHA-256 fingerprint of everything in each
+  but the end (`Simulation End Time` and `Time Window`; `End Date/Time`; `Sim End`), the boundary series and two
+  attributes Ras.exe writes whenever it processes a plan (`Event Conditions/Date Processed` and the plan's
+  `Project Filename`); and every boundary series (the `.b##`'s, the plan HDF's under `Event Conditions/Unsteady/
+  Boundary Conditions` and the `.bc##`'s) over the saved plan's span, point for point as the files hold them, saved
+  in `values.npz`. One allowance: a constant Ras.exe writes as a point at each end of the plan may run on past the old
+  end. The geometry (`.x##`, `.c##`), the kinetics and HEC's engine are still compared by SHA-256, and the settings,
+  variables and grids as before. An earlier end, a series that differs inside the saved span and anything else that
+  differs are refused, named. The saved state's format is 2; a state saved by 0.9.x (format 1) still loads, with
+  every file byte for byte as before.
+- Tested (`scripts/save_state_test.py --later`, and `--save-after` equal to `--windows` for a run saved at the old
+  end): HEC's Nutrient Example, Bald Eagle 1D and the Saline-Raisin study's plan 01, each staged twice by Windows
+  HEC-RAS 7.0.1 with two end dates (`docs/restart-tests.md`, "A later end"). Without water quality the continued run
+  is bit-identical to the run unbroken on the later plan, and to the run unbroken on the saved plan over the span they
+  share. With water quality (the VM, `cell_length` "engine" and "channel"), saved before the old end, it is
+  bit-identical to the run unbroken on the later plan. On the Nutrient Example the window ending at the old end
+  differs from the saved plan's own run there (nutrients and algae in its last 30 minutes; water temperature the
+  same), because the water quality engine reads boundary series past a window's end and the saved plan's stop at it;
+  a run saved at that end carries that window and then differs from the later plan's run by up to 0.0018 C. On
+  Saline every case was bit-identical. To run past a plan's end with water quality, save before its last window.
+- The gate groups' header in a `.b##` carries the count of the longest gate series; it is compared with the series.
+- `tests/data/models/nutrient-early` and `nutrient-late`: the Nutrient Example staged to 2 and 4 days, for CI.
+
 ## 0.9.1 (2026-12-12)
 
 - **Correction: below an inline structure the water quality engine reads each cross section's own property table.**
