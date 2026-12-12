@@ -65,6 +65,20 @@ def test_fmt8_fits_hec_fields():
         [" 1075.53", "   25500", "   .0001", "34875.74", "     -.5"]
 
 
+@pytest.mark.parametrize("x, want", [
+    (2571050.4, " 2571050"), (-2571050.4, "-2571050"),          # whole after rounding: zeros kept (not 257105)
+    (2571050.0000001, " 2571050"), (-2571049.9999999, "-2571050"),
+    (100000000.5, "1.00E+08"), (-100000000.5, "-1.0E+08"),     # past eight characters
+    (12345678.9, "12345679"), (-12345678.9, "-1.2E+07"),
+    (1000000.25, " 1000000"), (-1000.5, " -1000.5"), (25500.04, "25500.04"),
+])
+def test_fmt8_keeps_whole_numbers_zeros_both_signs(x, want):
+    from hecras_bmi.plan import fmt8
+    s = fmt8(x)
+    assert s == want and len(s) == 8
+    assert abs(float(s) - x) <= max(0.5, abs(x) * 0.03)   # eight characters: -1.2E+07 is as close as fits
+
+
 def test_window_pairs_interpolates_edges():
     from hecras_bmi.plan import window_pairs
     # a two-point series spanning a year (HEC's 2D example): a day inside it gets both ends interpolated
