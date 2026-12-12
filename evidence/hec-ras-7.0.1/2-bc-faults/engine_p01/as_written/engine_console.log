@@ -1,0 +1,11 @@
+Performing Water Quality Simulation Version 6.x
+Results filename  (h5)     = C:\hecras-bmi-wq\as_written-1bedd8f1\WaterQualityExamp.p01.hdf
+IC BC filename    (text)   = C:\hecras-bmi-wq\as_written-1bedd8f1\WaterQualityExamp.bc01
+Messages filename (text)   = C:\hecras-bmi-wq\as_written-1bedd8f1\WaterQualityExamp.wq_msg01
+Output filename   (binary) = C:\hecras-bmi-wq\as_written-1bedd8f1\WaterQualityExamp.wq01
+Output filename   (hdf)    = C:\hecras-bmi-wq\as_written-1bedd8f1\WaterQualityExamp.wq01.hdf                                                                                                                                                                                                                                                                                                                                                                                                                                                                 
+********************************************************************************************************
+*  Fatal Error - Opening reading input file: C:\hecras-bmi-wq\as_written-1bedd8f1\WaterQualityExamp.bc01
+********************************************************************************************************
+Execution terminated
+RasWaterQuality.exe exit code 0
