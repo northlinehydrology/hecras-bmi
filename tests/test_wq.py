@@ -920,3 +920,30 @@ def test_equal_points_inside_a_series_are_left_out():
     # equal as the .bc## writes them (twelve characters), not as given
     assert WqWindows._window_points([(0.0, 1.0), (0.5, 1.00000001), (1.0, 1.0)], last) == [(0.0, 1.0), (last, 1.0)]
 
+
+def test_series_through_both_engines(tmp_path):
+    """scripts/wq_series_test.py on the SI Nutrient plan, cell_length "engine" and "channel": constants given as
+    series run bit-identical to set_value's, and a varying series reaches the .bc## and the engine. Needs HEC's Linux
+    engine and the Windows water quality engine (HECRAS_BMI_WQ=1); with HECRAS_BMI_SALINE=<study>/data/ras/stage, the
+    Saline-Raisin study's plan 01 too."""
+    import os
+    import shutil
+    import sys
+    if os.environ.get("HECRAS_BMI_WQ") != "1":
+        pytest.skip("needs the Windows water quality engine: set HECRAS_BMI_WQ=1")
+    from conftest import ENGINE
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+    from wq_series_test import main
+    cases = [(SI / "WaterQualityExamp.p02.tmp.hdf", "8.5 to 7.65", "0.05", "600")]
+    stage = os.environ.get("HECRAS_BMI_SALINE")
+    if stage:
+        cases.append((Path(stage) / "p01" / "Saline.p01.tmp.hdf", "18247 to 18097", "0.04296", "60"))
+    work = Path.home() / ".cache" / "hecras-bmi-series-test"   # under the home folder, which the VM shares
+    try:
+        for plan, lat, q, step in cases:
+            for length in ("engine", "channel"):
+                shutil.rmtree(work, ignore_errors=True)
+                assert main([str(plan), "--lateral", lat, "--q", q, "--step", step, "--days", "2",
+                             "--cell-length", length, "--work", str(work), "--engine", str(ENGINE)]) == 0
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
