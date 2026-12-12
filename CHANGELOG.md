@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.10.0 (2026-12-12)
 
 - **A saved run continues under a later end.** `load_state` takes a run saved under a plan in the same plan staged
   again by Ras.exe with only its end later, to run past the old end (as hechms-bmi 0.3.0 allows). The plan HDF,
