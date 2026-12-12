@@ -1,0 +1,187 @@
+{
+ "control": {
+  "wq_period": [
+   "21AUG2000 0000",
+   "25AUG2000 0000"
+  ],
+  "plan_as_run": [
+   "Simulation Date=21AUG2000,0000,25AUG2000,0000",
+   "WQ StartDate=21AUG2000",
+   "WQ StartTime=0000",
+   "WQ EndDate=25AUG2000",
+   "WQ EndTime=0000"
+  ],
+  "plan_after_ras": [
+   "Simulation Date=21AUG2000,0000,25AUG2000,0000",
+   "WQ StartDate=21AUG2000",
+   "WQ StartTime=0000",
+   "WQ EndDate=25AUG2000",
+   "WQ EndTime=0000"
+  ],
+  "bc02_header": {
+   "Sim Start (days)": "0",
+   "Sim End   (days)": "4",
+   "Sim StartDate": "21AUG2000",
+   "Sim StartTime": "0000",
+   "Max time step(sec)": "3600",
+   "Hydrodynamics date diff": "0"
+  },
+  "bc02_sha256": "f234e07e0279f5b627d94f46dd0a1bf02cf066ca8b0d6a382f96d20687e14a7a",
+  "bc_fix": [
+   "added Step Increment = 1",
+   "Kinetics Update Freq 0 -> 1"
+  ],
+  "engine_first_day": 0.0,
+  "engine_last_day": 4.0,
+  "engine_rows": 118,
+  "wq02_sha256": "5c72e69a2eccd015d1e8eaed4630f873f7bc14057f4b5754fe5ae701e7fdda2d"
+ },
+ "later_start": {
+  "wq_period": [
+   "22AUG2000 0000",
+   "25AUG2000 0000"
+  ],
+  "plan_as_run": [
+   "Simulation Date=21AUG2000,0000,25AUG2000,0000",
+   "WQ StartDate=22AUG2000",
+   "WQ StartTime=0000",
+   "WQ EndDate=25AUG2000",
+   "WQ EndTime=0000"
+  ],
+  "plan_after_ras": [
+   "Simulation Date=21AUG2000,0000,25AUG2000,0000",
+   "WQ StartDate=22AUG2000",
+   "WQ StartTime=0000",
+   "WQ EndDate=25AUG2000",
+   "WQ EndTime=0000"
+  ],
+  "bc02_header": {
+   "Sim Start (days)": "0",
+   "Sim End   (days)": "4",
+   "Sim StartDate": "21AUG2000",
+   "Sim StartTime": "0000",
+   "Max time step(sec)": "3600",
+   "Hydrodynamics date diff": "0"
+  },
+  "bc02_sha256": "f234e07e0279f5b627d94f46dd0a1bf02cf066ca8b0d6a382f96d20687e14a7a",
+  "bc_fix": [
+   "added Step Increment = 1",
+   "Kinetics Update Freq 0 -> 1"
+  ],
+  "engine_first_day": 0.0,
+  "engine_last_day": 4.0,
+  "engine_rows": 118,
+  "wq02_sha256": "5c72e69a2eccd015d1e8eaed4630f873f7bc14057f4b5754fe5ae701e7fdda2d"
+ },
+ "earlier_end": {
+  "wq_period": [
+   "21AUG2000 0000",
+   "24AUG2000 0000"
+  ],
+  "plan_as_run": [
+   "Simulation Date=21AUG2000,0000,25AUG2000,0000",
+   "WQ StartDate=21AUG2000",
+   "WQ StartTime=0000",
+   "WQ EndDate=24AUG2000",
+   "WQ EndTime=0000"
+  ],
+  "plan_after_ras": [
+   "Simulation Date=21AUG2000,0000,25AUG2000,0000",
+   "WQ StartDate=21AUG2000",
+   "WQ StartTime=0000",
+   "WQ EndDate=24AUG2000",
+   "WQ EndTime=0000"
+  ],
+  "bc02_header": {
+   "Sim Start (days)": "0",
+   "Sim End   (days)": "4",
+   "Sim StartDate": "21AUG2000",
+   "Sim StartTime": "0000",
+   "Max time step(sec)": "3600",
+   "Hydrodynamics date diff": "0"
+  },
+  "bc02_sha256": "f234e07e0279f5b627d94f46dd0a1bf02cf066ca8b0d6a382f96d20687e14a7a",
+  "bc_fix": [
+   "added Step Increment = 1",
+   "Kinetics Update Freq 0 -> 1"
+  ],
+  "engine_first_day": 0.0,
+  "engine_last_day": 4.0,
+  "engine_rows": 118,
+  "wq02_sha256": "5c72e69a2eccd015d1e8eaed4630f873f7bc14057f4b5754fe5ae701e7fdda2d"
+ },
+ "later_start_earlier_end": {
+  "wq_period": [
+   "22AUG2000 0000",
+   "24AUG2000 0000"
+  ],
+  "plan_as_run": [
+   "Simulation Date=21AUG2000,0000,25AUG2000,0000",
+   "WQ StartDate=22AUG2000",
+   "WQ StartTime=0000",
+   "WQ EndDate=24AUG2000",
+   "WQ EndTime=0000"
+  ],
+  "plan_after_ras": [
+   "Simulation Date=21AUG2000,0000,25AUG2000,0000",
+   "WQ StartDate=22AUG2000",
+   "WQ StartTime=0000",
+   "WQ EndDate=24AUG2000",
+   "WQ EndTime=0000"
+  ],
+  "bc02_header": {
+   "Sim Start (days)": "0",
+   "Sim End   (days)": "4",
+   "Sim StartDate": "21AUG2000",
+   "Sim StartTime": "0000",
+   "Max time step(sec)": "3600",
+   "Hydrodynamics date diff": "0"
+  },
+  "bc02_sha256": "f234e07e0279f5b627d94f46dd0a1bf02cf066ca8b0d6a382f96d20687e14a7a",
+  "bc_fix": [
+   "added Step Increment = 1",
+   "Kinetics Update Freq 0 -> 1"
+  ],
+  "engine_first_day": 0.0,
+  "engine_last_day": 4.0,
+  "engine_rows": 118,
+  "wq02_sha256": "5c72e69a2eccd015d1e8eaed4630f873f7bc14057f4b5754fe5ae701e7fdda2d"
+ },
+ "later_start_1200": {
+  "wq_period": [
+   "22AUG2000 1200",
+   "25AUG2000 0000"
+  ],
+  "plan_as_run": [
+   "Simulation Date=21AUG2000,0000,25AUG2000,0000",
+   "WQ StartDate=22AUG2000",
+   "WQ StartTime=1200",
+   "WQ EndDate=25AUG2000",
+   "WQ EndTime=0000"
+  ],
+  "plan_after_ras": [
+   "Simulation Date=21AUG2000,0000,25AUG2000,0000",
+   "WQ StartDate=22AUG2000",
+   "WQ StartTime=1200",
+   "WQ EndDate=25AUG2000",
+   "WQ EndTime=0000"
+  ],
+  "bc02_header": {
+   "Sim Start (days)": "0",
+   "Sim End   (days)": "4",
+   "Sim StartDate": "21AUG2000",
+   "Sim StartTime": "0000",
+   "Max time step(sec)": "3600",
+   "Hydrodynamics date diff": "0"
+  },
+  "bc02_sha256": "f234e07e0279f5b627d94f46dd0a1bf02cf066ca8b0d6a382f96d20687e14a7a",
+  "bc_fix": [
+   "added Step Increment = 1",
+   "Kinetics Update Freq 0 -> 1"
+  ],
+  "engine_first_day": 0.0,
+  "engine_last_day": 4.0,
+  "engine_rows": 118,
+  "wq02_sha256": "5c72e69a2eccd015d1e8eaed4630f873f7bc14057f4b5754fe5ae701e7fdda2d"
+ }
+}
