@@ -258,7 +258,8 @@ class HecRasBmi(Bmi):
     def _wq_laterals(self, w: WQ.WqWindows) -> dict[int, str]:
         """Each lateral flow boundary's flow series in the .bc##, by the boundary's index in the flow grid.
 
-        HEC-RAS's water quality engine takes a lateral's inflow from the .bc##'s own series, not from the hydraulics
+        HEC-RAS's water quality engine books as much water through a lateral as the hydraulics carried, as an inflow
+        at the lateral's temperature or an outflow at the cell's by the sign of the .bc##'s own series
         (docs/water-quality.md), so a flow set on a lateral is written there too. Each series is checked against
         the .b##'s, converted (an SI .bc## holds m3 s-1; the .b## cfs): the two must give the same flow, or the
         water quality would carry other water than the hydraulics. Within 1%: Ras.exe 7.0.1 rounds some .b## values

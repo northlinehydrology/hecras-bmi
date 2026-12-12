@@ -157,4 +157,6 @@ the probe, as the `.u##` gave them). `docs/water-quality.md` has how the wrapper
 `docs/water-quality.md` has what was found about HEC-RAS 7.0.1's water quality engine (`RasWaterQuality.exe`): its
 command line and files, the `.bc##` input and its two faults in Ras.exe 7.0.1, the restart file and when it is
 written, fixed steps, and the incomplete first output row of a restarted hydraulic window, which the water quality
-engine reads.
+engine reads. Since 0.6.0 also: its binary output (`.wq##`) and continuity summary, the cell length it takes
+(`ZSTRT`, not the reach length), pathways, output at every step, withdrawals on laterals (heat out at the cell's
+temperature; the amount from the hydraulics, the direction from the `.bc##`) and plans with 2D areas (it stops).
