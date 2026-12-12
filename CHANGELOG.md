@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.8.0 (2026-12-12)
 
 - **Series over an update.** `HecRasBmi.set_series(name, inds, times, values)` sets flow boundaries
   (`boundary_water__volume_flow_rate`, m3 s-1) and, with `[water_quality]`, boundary water temperatures
