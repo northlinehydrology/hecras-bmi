@@ -669,11 +669,13 @@ class HecRasBmi(Bmi):
 
     def _written_flows(self, b_text: str) -> list[tuple[np.ndarray, np.ndarray]]:
         """Each flow boundary's series in the window's files as written: (hours from the window's start, values in
-        the units the engine reads), from the .b## or, for a 2D line, the plan HDF."""
+        the units the engine reads), from the .b## or, for a 2D line, the plan HDF, whose single-precision days are
+        taken to the second, as HEC-RAS reads them (``plan.window_days``)."""
         bs = b_series(b_text)
         out = []
         for b in self._bnd.get("flow", []):
-            pts = bs[b.b_header] if b.b_header else [(d * 24, q) for d, q in hdf_pairs(self._tmp, b.hdf_name)]
+            pts = bs[b.b_header] if b.b_header else [(round(d * 86400) / 3600, q)
+                                                     for d, q in hdf_pairs(self._tmp, b.hdf_name)]
             out.append((np.array([h for h, _ in pts]), np.array([q for _, q in pts])))
         return out
 
@@ -1083,8 +1085,8 @@ class HecRasBmi(Bmi):
         (the .bc##'s points inside the window, its ends interpolated where no point falls on them). ``window``
         indexes ``self.windows``. Times are seconds since the plan's start, from the window's start to its end; a
         flow's ``volume`` (m3) is the trapezoid of its points, ``boundary_water__volume_last_update`` for a series
-        set. Times are as the files hold them: the .b##'s hours in eight characters, the .bc##'s days to eight
-        decimals (an hour is 0.04166667 days, 3600.0003 s)."""
+        set. Times are as the files hold them: the .b##'s hours in eight characters, a plan HDF's days to the second
+        (as HEC-RAS reads them), the .bc##'s days to eight decimals (an hour is 0.04166667 days, 3600.0003 s)."""
         self._check_open()
         bid, si, units = self._series_of(name, int(ind))
         if not self.windows:

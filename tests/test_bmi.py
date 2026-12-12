@@ -540,8 +540,8 @@ def test_series_on_a_lateral_go_into_the_bc_too(tmp_path):
 
 @pytest.mark.slow
 def test_a_series_on_a_2d_line(make_bmi):
-    """A 2D boundary line's series is written into the plan HDF (single precision), and its water is the trapezoid of
-    the points as stored."""
+    """A 2D boundary line's series is written into the plan HDF (single precision; its days read to the second, as
+    HEC-RAS reads them), and its water is the trapezoid of the points as stored."""
     m = make_bmi("baldeagle-2d", time_step=2 * 3600.0)
     t = np.array([0.0, 3600.0, 7200.0])
     m.set_series(QB, [0], t, [400.0, 600.123456, 500.0])
