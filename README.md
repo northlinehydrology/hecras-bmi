@@ -126,6 +126,7 @@ keep_wq = false                 # keep each window's output (.wq##.hdf, .wq##, .
 pathways = ["q_net"]            # kinetics pathways to write: the energy budget's heat terms, W m-2
 summary = false                 # the engine's water continuity table, a row per step
 output_every_step = false       # the engine's output at every step, not the .bc's output interval
+cell_length = "engine"          # "engine": HEC-RAS's own (ZSTRT, below); "channel": each cell's channel length
 ```
 
 The `.bc##` comes from running the plan once, with water quality on, in Windows HEC-RAS 7.0.1. Each window then
@@ -141,7 +142,9 @@ The engine's own numbers come out too, without changing a result: `channel_water
 area, flow and depth at every output), `m.wq_pathways()` (the heat terms named in `pathways`, W m-2, positive into
 the water) and `m.wq_summary()` (the engine's water continuity, m3 a step). HEC-RAS 7.0.1's engine takes a cell's
 length as its cross section's `ZSTRT` (its property tables' start elevation), not the reach length, so its volumes
-and surface areas, and its heat budget, differ from the geometry's; the wrapper reports them as they are. A
+and surface areas, and its heat budget, differ from the geometry's. By default the wrapper runs the engine on
+HEC-RAS's files as they are and reports its numbers; `cell_length = "channel"` in `[water_quality]` makes the engine
+take each cell's channel length instead (in each window's copy of the plan HDF only). A
 withdrawal is a negative flow on a lateral inflow; the engine takes its heat out at the cell's temperature.
 `docs/water-quality.md` has how it works, what was found and the tests.
 
@@ -244,7 +247,8 @@ this way ran bit-identical to the one the study staged by hand (`docs/staging.md
 - Water quality: Windows only (natively, or a Parallels VM from macOS); SI-unit 1D models only so far (a plan with 2D
   areas is refused: HEC-RAS 7.0.1's engine stops on one); a fixed step under the Courant limit; temperature is the
   only constituent offered as a variable. HEC-RAS 7.0.1's engine sizes each cell by its cross section's `ZSTRT`, not
-  its length (reported, not corrected). Neither engine caps a withdrawal at the river's flow. Restarted, temperature is within
+  its length (reported; `cell_length = "channel"` corrects it, off by default), and below an inline structure it
+  reads each cross section's property table one node upstream (reported, not corrected). Neither engine caps a withdrawal at the river's flow. Restarted, temperature is within
   1e-5 deg C of the unbroken run at each window's end: the engine takes initial conditions as 8-character text.
 
 ## Tests
@@ -264,8 +268,11 @@ examples are, staged and preprocessed, in `tests/data/models` (8.4 MB: `baldeagl
 `groundwater`, and `nutrient-si`, an SI plan with every 1D boundary kind but gates, from `tools/si_units_probe.py`);
 the 2D ones are too large to keep here. `scripts/saline_lateral_test.py` runs the Saline-Raisin study's dewatering
 set through the BMI against the study's own plan with it (the study's staged plans, the VM);
-`scripts/wq_outputs_test.py` runs a plan with the water quality engine's own outputs off and on, and
-`scripts/wq_lateral_signs_test.py` tests withdrawals on a lateral (the VM).
+`scripts/wq_outputs_test.py` runs a plan with the water quality engine's own outputs off and on,
+`scripts/wq_lateral_signs_test.py` tests withdrawals on a lateral, and `scripts/wq_cell_length_test.py` runs a plan
+with `cell_length` "engine" and "channel" and checks the second's volumes (the VM). `tools/wq_cell_length_probe.py`
+has Windows HEC-RAS preprocess HEC's Nutrient Example with its lengths and datum changed, to see which length the
+engine takes.
 
 CI runs the tests that need no HEC-RAS on Linux, macOS and Windows, and on Linux, with HEC-RAS 7.0.1's Linux engine
 taken out of HEC's installer (`scripts/extract_linux_engine.py`), the whole suite on the four small examples and
@@ -282,7 +289,8 @@ so each of the tests' initializes preprocesses its geometry, over an hour each u
   (HEC-RAS's Windows programs, natively or in a Parallels VM), `geometry.py` (grids), `units.py`.
 - `tools/`: staging a model (`stage_model.py`; `graft_geometry.py` for a model whose terrain isn't at hand),
   taking one model's files out of a remote zip (`fetch_zip_members.py`), the conformance tests, the water quality
-  test models (`nutrient_unsteady.py`, `bald_eagle_temperature.py`), and the `.b##` and `.bc##` units probe
+  test models (`nutrient_unsteady.py`, `bald_eagle_temperature.py`), the engine's cell length probe
+  (`wq_cell_length_probe.py`), and the `.b##` and `.bc##` units probe
   (`si_units_probe.py`).
 - `scripts/`: the restart tests (`linked_test.py` runs any staged model unbroken and daily through the BMI and
   compares every result series; `rain_probe.py` measures which interval of a rain series each step takes;

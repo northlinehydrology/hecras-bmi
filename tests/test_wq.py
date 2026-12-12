@@ -5,6 +5,7 @@ wq_nutrient_unsteady.bc02: written by Ras.exe 7.0.1 for an unsteady variant of H
 so the plan is unsteady; tools/nutrient_unsteady.py).
 wq_nutrient_day1.wqrst: the engine's restart at day 1 of that model, run with fixed 600 s steps.
 """
+import shutil
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -12,8 +13,8 @@ import h5py
 import numpy as np
 import pytest
 
-from hecras_bmi.wq import (TS, Bc, WqEngineError, WqWindows, fmt8, layout, met_series, read_restart, read_series,
-                           step_range)
+from hecras_bmi.wq import (TS, Bc, WqEngineError, WqWindows, fmt8, layout, met_series, read_output, read_restart,
+                           read_series, step_range)
 
 DATA = Path(__file__).parent / "data"
 NAMES = ["Ap", "NH4", "NO3", "OrgN", "TIP", "OrgP", "DO", "CBOD[1]", "Water Temperature"]
@@ -762,3 +763,120 @@ def test_saline_output_volumes_from_the_geometry():
     # differently (one, 4297 - 4147, by 12%)
     assert (r < 1e-3).sum() >= 115 and (r < 0.02).sum() >= 125
     assert h["volume"][k].sum() == pytest.approx(want.sum(), rel=1e-2)
+
+
+# ---------------------------------------------------------------- cell length (cell_length = "channel")
+
+WIN = DATA / "projects" / "nutrient-unsteady-win" / "WaterQualityExamp.p02.hdf"   # Windows HEC-RAS 7.0.1's own
+
+
+def _datasets(path) -> dict:
+    out = {}
+    with h5py.File(path) as h:
+        h.visititems(lambda k, o: out.__setitem__(k, o[()]) if isinstance(o, h5py.Dataset) else None)
+    return out
+
+
+def _same(x, y) -> bool:
+    x, y = np.asarray(x), np.asarray(y)
+    return x.dtype == y.dtype and x.shape == y.shape and x.tobytes() == y.tobytes()
+
+
+def test_cell_lengths_are_zstrt_for_the_engine_and_slgch_for_the_channel():
+    from hecras_bmi.wq import cell_lengths
+    lay = layout(Bc.read(DATA / "wq_nutrient_unsteady.bc02"))
+    eng, ch = cell_lengths(WIN, lay)
+    with h5py.File(WIN) as h:
+        x = h["Geometry/GeomPreprocess/XSEC Properties"]
+        assert np.array_equal(eng, x["ZSTRT"][:17].astype(float))
+        assert np.array_equal(ch, x["SLGCH"][:17].astype(float))
+    assert ch[:3].round(3).tolist() == [420.0, 430.0, 850.0] and eng[0] == pytest.approx(1676.15, abs=1e-3)
+    merged = layout(Bc.read(DATA / "wq_nutrient_unsteady.bc02"))
+    merged.cell_faces = [(1, 3)] + merged.cell_faces[2:]           # a cell over two reach lengths
+    assert cell_lengths(WIN, merged)[1][0] == pytest.approx(850.0, abs=1e-3)
+    merged.cell_faces = [(3, 1)]
+    with pytest.raises(ValueError, match="upstream first"):
+        cell_lengths(WIN, merged)
+
+
+def test_set_cell_lengths_moves_elevations_and_keeps_every_depth(tmp_path):
+    """ZSTRT becomes the channel length at each cell's upstream cross section, and every elevation the engine reads
+    there moves with it: depths, and so flow areas and top widths, stay as they were (to single precision)."""
+    from hecras_bmi.wq import XSEC, XSEC_TABLES, set_cell_lengths
+    hdf = tmp_path / "p.hdf"
+    shutil.copy2(WIN, hdf)
+    lay = layout(Bc.read(DATA / "wq_nutrient_unsteady.bc02"))
+    got = set_cell_lengths(hdf, lay)
+    a, b = _datasets(WIN), _datasets(hdf)
+    ws = f"{TS}/Cross Sections/Water Surface"
+    moved = {f"{XSEC}/{k}" for k in ("ELV", "ZMN", "ZSTRT")} | {f"{XSEC_TABLES}/XSEC Value", ws}
+    # nothing else changes, byte for byte (HEC-RAS links the property tables under Geometry/Cross Sections too)
+    changed = {k.replace("Geometry/Cross Sections/Property Tables", XSEC_TABLES) for k in a if not _same(a[k], b[k])}
+    assert changed == moved
+    zs = b[f"{XSEC}/ZSTRT"].astype(float)
+    assert np.allclose(zs[:17], got, rtol=1e-6) and np.allclose(got[:3], [420, 430, 850], atol=1e-3)
+    assert zs[17] == a[f"{XSEC}/ZSTRT"][17]                      # the last section starts no cell: left alone
+    d = zs - a[f"{XSEC}/ZSTRT"].astype(float)
+    for k in ("ELV", "ZMN"):
+        assert np.allclose(b[f"{XSEC}/{k}"].astype(float) - a[f"{XSEC}/{k}"].astype(float), d, atol=2e-4)
+    depth0 = a[ws].astype(float) - a[f"{XSEC}/ZMN"].astype(float)
+    depth1 = b[ws].astype(float) - b[f"{XSEC}/ZMN"].astype(float)
+    assert np.abs(depth1 - depth0).max() < 2e-4
+    with h5py.File(WIN) as h0, h5py.File(hdf) as h1:
+        info, v0, v1 = (h0[f"{XSEC_TABLES}/XSEC Info"][:], h0[f"{XSEC_TABLES}/XSEC Value"][:],
+                        h1[f"{XSEC_TABLES}/XSEC Value"][:])
+    for j in range(18):
+        s, n = info[j][0], info[j][1]
+        for c in (2, 16):                                         # channel flow area, top width
+            x0 = np.interp(a[ws][:, j], v0[s:s + n, 0], v0[s:s + n, c])
+            x1 = np.interp(b[ws][:, j], v1[s:s + n, 0], v1[s:s + n, c])
+            assert np.allclose(x1, x0, rtol=2e-3, atol=1e-6)
+        assert np.array_equal(v1[s:s + n, 1:], v0[s:s + n, 1:])   # only elevations move
+
+
+class ZstrtEngine(FakeEngine):
+    """FakeEngine that also writes the binary output, its cell lengths taken as HEC-RAS 7.0.1's engine takes
+    them: each cell's upstream cross section's ZSTRT in the plan HDF it was given."""
+
+    def __init__(self, length=None):
+        super().__init__()
+        self.length = length
+
+    def run(self, folder, hdf_name):
+        super().run(folder, hdf_name)
+        from hecras_bmi.wq import cell_lengths
+        lay = layout(self.bcs[-1])
+        new = cell_lengths(Path(folder) / hdf_name, lay)[0] if self.length is None else self.length
+        b = (DATA / "wq_nutrient_day1.wq02").read_bytes()
+        for old, x in zip(read_output(DATA / "wq_nutrient_day1.wq02", lay).lengths, new):
+            k = b.index(np.float32(old).tobytes())
+            b = b[:k] + np.float32(x).tobytes() + b[k + 4:]
+        (Path(folder) / "WaterQualityExamp.wq02").write_bytes(b)
+        return 0.0
+
+
+def test_windows_leave_hec_ras_files_alone_by_default(tmp_path):
+    eng = ZstrtEngine()
+    w = WqWindows(DATA / "wq_nutrient_unsteady.bc02", "WaterQualityExamp", "02", "01", tmp_path / "wq", eng, 600)
+    assert w.cell_length == "engine"
+    w.run(datetime(2000, 8, 21), datetime(2000, 8, 22), WIN, tmp_path / "none.c01")
+    a, b = _datasets(WIN), _datasets(tmp_path / "wq" / "WaterQualityExamp.p02.hdf")
+    assert all(_same(a[k], b[k]) for k in a) and w.lengths is None
+    assert read_output(w.binary, w.layout).lengths[0] == pytest.approx(1676.15, abs=1e-3)
+
+
+def test_windows_set_the_channel_length_and_check_the_engine_took_it(tmp_path):
+    w = WqWindows(DATA / "wq_nutrient_unsteady.bc02", "WaterQualityExamp", "02", "01", tmp_path / "wq",
+                  ZstrtEngine(), 600, cell_length="channel")
+    w.run(datetime(2000, 8, 21), datetime(2000, 8, 22), WIN, tmp_path / "none.c01")
+    assert np.allclose(read_output(w.binary, w.layout).lengths, w.lengths, rtol=1e-6)
+    assert w.lengths[:3].round(3).tolist() == [420.0, 430.0, 850.0]
+    with h5py.File(WIN) as h:                                     # the source is untouched
+        assert h["Geometry/GeomPreprocess/XSEC Properties/ZSTRT"][0] == pytest.approx(1676.15, abs=1e-3)
+    w2 = WqWindows(DATA / "wq_nutrient_unsteady.bc02", "WaterQualityExamp", "02", "01", tmp_path / "wq2",
+                   ZstrtEngine(length=np.full(17, 1676.0)), 600, cell_length="channel")
+    with pytest.raises(WqEngineError, match="doesn't read the cell length as 7.0.1"):
+        w2.run(datetime(2000, 8, 21), datetime(2000, 8, 22), WIN, tmp_path / "none.c01")
+    with pytest.raises(ValueError, match="cell_length must be one of"):
+        WqWindows(DATA / "wq_nutrient_unsteady.bc02", "WaterQualityExamp", "02", "01", tmp_path / "wq3",
+                  ZstrtEngine(), 600, cell_length="reach")

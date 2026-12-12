@@ -1,5 +1,26 @@
 # Changelog
 
+## Unreleased
+
+- **Opt-in correction of the water quality engine's cell length.** HEC-RAS 7.0.1's engine takes each cell's length
+  as `ZSTRT`, the start elevation of its upstream cross section's property tables, not the distance between its
+  cross sections. Checked again with every change made in the geometry and preprocessed by HEC-RAS itself
+  (`tools/wq_cell_length_probe.py`, HEC's Nutrient Example): changing reach lengths changed the hydraulics but not
+  the engine's lengths; moving the whole model 1,500 m down or 2,000 m up left the hydraulics as they were and moved
+  the last cell's temperature from 17.90 C to 13.49 and 20.04 C. `[water_quality] cell_length = "channel"` makes the
+  engine take each cell's channel length (the sum of `SLGCH` between its faces): in each window's copy of the plan
+  HDF, every elevation the engine reads at the cell's upstream cross section moves by the length less `ZSTRT`, so
+  depths stay as they were, and the engine's output is checked for the lengths. With it the three datums give the
+  same temperature (14.84 C). The default, `"engine"`, runs HEC-RAS's files as they are: on the Saline-Raisin reach
+  over 3 days, bit-identical to 0.6.0. `wq.cell_lengths` and `wq.set_cell_lengths` do the same outside the BMI;
+  `scripts/wq_cell_length_test.py` compares the two on a plan. On the Saline-Raisin study's reach over 99 days, the channel lengths make
+  the water 0.35 C cooler over the reach on average (up to 2.1 C in a cell's daily mean) and carry the dewatering
+  plan's cooling further downstream (at Dell Rd 0.46 C on average against 0.24).
+- **Found: below an inline structure the engine reads each cross section's property table one node upstream.** HEC-RAS
+  writes a table per node, the structure included (128 for Saline's 127 cross sections), and the engine reads the
+  j-th for the j-th cross section: at RS 6410, below the Saline River Dam, a top width of 7.88 m where its own table
+  gives 9.75 m. Reported, not corrected.
+
 ## 0.6.0 (2026-12-12)
 
 - **The water quality engine's own hydraulics, heat terms and continuity.** New outputs `channel_water__volume` (m3)

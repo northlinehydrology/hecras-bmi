@@ -111,6 +111,9 @@ class HecRasBmi(Bmi):
         pathways = ["q_net"]            # kinetics pathways the engine writes (the energy budget's heat terms)
         summary = false                 # the engine's water continuity summary, each step
         output_every_step = false       # the engine's output at every computation step, not the .bc's interval
+        cell_length = "engine"          # "engine": each cell's length as HEC-RAS 7.0.1's engine takes it (its
+                                        # cross section's ZSTRT, an elevation), byte-for-byte HEC-RAS; "channel":
+                                        # the cell's channel length (docs/water-quality.md, "Cell length")
         runner = "auto"                 # native (Windows) or parallels (a Parallels Windows VM, from macOS)
         exe = "C:/Program Files (x86)/HEC/HEC-RAS/7.0.1/x64/RasWaterQuality.exe"   # default: this
         vm = "Windows 11"               # Parallels VM name
@@ -237,9 +240,12 @@ class HecRasBmi(Bmi):
         paths = c.get("pathways", [])
         if not isinstance(paths, list) or not all(isinstance(x, str) for x in paths):
             raise ValueError(f"pathways must be a list of pathway names, such as [\"q_net\"], not {paths!r}")
+        cl = c.get("cell_length", "engine")
+        if cl not in WQ.CELL_LENGTHS:
+            raise ValueError(f"cell_length must be one of {', '.join(map(repr, WQ.CELL_LENGTHS))}, not {cl!r}")
         w = WQ.WqWindows(bc, self.project, self.plan, self.geom, self.run_dir / "wq", eng, c.get("step"), kin,
                          self.run_dir / "wq_results" if flags["keep_wq"] else None, paths, flags["summary"],
-                         flags["output_every_step"])
+                         flags["output_every_step"], cl)
         if self._step % w.step:
             raise ValueError(f"time_step {self._step} s is not a whole number of water quality steps ({w.step} s)")
         if paths:       # checked now where the kinetics are at hand (each window sets them again)
@@ -493,7 +499,7 @@ class HecRasBmi(Bmi):
         ``[time, cell]`` in the cells' order of ``channel_water__temperature``'s grid, from the engine's binary
         output (``.wq##``) in single precision. They are the engine's own: HEC-RAS 7.0.1's engine takes a cell's
         length as its upstream cross section's ZSTRT, not the reach length, so its volume and surface area differ
-        from the geometry's (docs/water-quality.md). ``times`` as in ``wq_series``: seconds since the plan's
+        from the geometry's, unless ``cell_length = "channel"`` (docs/water-quality.md, "Cell length"). ``times`` as in ``wq_series``: seconds since the plan's
         start, after the window's start up to and including its end. With ``output_every_step``, every step."""
         w, path = self._wq_window(window, "output")
         o = self._wq.outputs(w["start"], w["end"], path)
