@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.6.0 (2026-12-12)
 
 - **The water quality engine's own hydraulics, heat terms and continuity.** New outputs `channel_water__volume` (m3)
   and `channel_water_surface__area` (m2) on the water quality cell grid: the engine's values at the window's end.
