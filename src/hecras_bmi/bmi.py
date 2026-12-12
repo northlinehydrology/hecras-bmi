@@ -31,6 +31,7 @@ from .engine import Engine
 from .plan import (Boundary, Window, b_series, boundaries, fmt8, gridded_rain, hdf_pairs,
                    interval_seconds as _interval_seconds, patch_b, patch_hdf, rst_name, window_pairs)
 from .units import Units
+from . import state as ST
 from . import wq as WQ
 
 TS = "Results/Unsteady/Output/Output Blocks/Base Output/Unsteady Time Series"
@@ -63,7 +64,7 @@ def _columns(ds) -> dict[str, int]:
     return {(n.decode() if isinstance(n, bytes) else str(n)).strip(): i for i, n in enumerate(names)}
 
 
-STATE_FORMAT = 1
+STATE_FORMAT = 2         # 2 (0.10.0): the plan, .b## and .bc## by content, a later end allowed; 1 (0.9.x): bytes
 STATE_MANIFEST = "manifest.json"
 STATE_VALUES = "values.npz"
 
@@ -876,33 +877,62 @@ class HecRasBmi(Bmi):
         return "s"
 
     # ------------------------------------------------------------ saved runs
-    def _identity(self) -> dict:
-        """What a saved run must match to be loaded: the model's files as given (SHA-256, before the wrapper copies
-        or edits any), HEC's engine, the settings that change a result, and the variables and their grids."""
+    def _identity_v1(self) -> dict:
+        """A format-1 saved run's identity (hecras-bmi 0.9.x): every file byte for byte, the end included."""
         files = {"plan": self._plan_hdf, "b": self._src / f"{self.project}.b{self.plan}",
                  "x": self._src / f"{self.project}.x{self.geom}", "c": self._src / f"{self.project}.c{self.geom}",
                  "engine": self.engine.path / "RasUnsteady"}
+        if self._wq is not None:
+            files["bc"] = self._wq_bc
+            if self._wq.kinetics is not None:
+                files["kinetics"] = self._wq.kinetics
+        return {"files": {k: _sha256(p) for k, p in files.items() if p.is_file()}, "settings": self._settings(),
+                "variables": {n: [v.grid, v.units, int(v.value.size)] for n, v in self._vars.items()},
+                "grids": [g.ids for g in self._grids]}
+
+    def _settings(self) -> dict:
         settings: dict = {"start": self.start_datetime.isoformat(), "end": self._end, "time_step": self._step,
                           "threads": self.engine.threads, "water_quality": None}
         if self._wq is not None:
             w = self._wq
-            files["bc"] = self._wq_bc
-            if w.kinetics is not None:
-                files["kinetics"] = w.kinetics
             settings["water_quality"] = {"step": w.step, "cell_length": w.cell_length, "pathways": w.pathways,
                                          "summary": w.summary, "output_every_step": w.every_step,
                                          "exe": w.engine.exe}
-        return {"files": {k: _sha256(p) for k, p in files.items() if p.is_file()}, "settings": settings,
-                "variables": {n: [v.grid, v.units, int(v.value.size)] for n, v in self._vars.items()},
-                "grids": [g.ids for g in self._grids]}
+        return settings
+
+    def _identity(self) -> tuple[dict, dict[str, tuple[np.ndarray, np.ndarray]]]:
+        """What a saved run must match to be loaded, and the model's boundary series.
+
+        The geometry (``.x##``, ``.c##``), HEC's engine and the water quality kinetics by their files' SHA-256, as
+        given (before the wrapper copies or edits any); the plan HDF, ``.b##`` and ``.bc##`` by content: a
+        fingerprint of everything in each but the plan's end, its boundary series and what Ras.exe writes at every
+        run (``state.py``), and the series themselves (``"<file>:<name>"``: times in seconds from the plan's start,
+        values as the files hold them); the settings that change a result (the end among them); the variables and
+        their grids."""
+        files = {"x": self._src / f"{self.project}.x{self.geom}", "c": self._src / f"{self.project}.c{self.geom}",
+                 "engine": self.engine.path / "RasUnsteady"}
+        contents, series = {}, {}
+        contents["plan"], s = ST.plan_contents(self._plan_hdf)
+        series.update({f"plan:{k}": v for k, v in s.items()})
+        contents["b"], s = ST.b_contents(self._src / f"{self.project}.b{self.plan}")
+        series.update({f"b:{k}": v for k, v in s.items()})
+        if self._wq is not None:
+            contents["bc"], s = ST.bc_contents(self._wq_bc, self.start_datetime)
+            series.update({f"bc:{k}": v for k, v in s.items()})
+            if self._wq.kinetics is not None:
+                files["kinetics"] = self._wq.kinetics
+        return ({"files": {k: _sha256(p) for k, p in files.items() if p.is_file()}, "contents": contents,
+                 "series": sorted(series), "settings": self._settings(),
+                 "variables": {n: [v.grid, v.units, int(v.value.size)] for n, v in self._vars.items()},
+                 "grids": [g.ids for g in self._grids]}, series)
 
     def save_state(self, folder: str | os.PathLike) -> Path:
         """Save the run where it stands, so ``load_state`` in a new process continues it as this one would go on:
         every later update's values, files and series bit for bit (docs/restart-tests.md, "Saved runs").
 
-        The folder gets ``manifest.json`` (the model's identity: its files' SHA-256, HEC's engine, the settings and
-        the variables; the time, the windows so far, the held inputs, and the water quality's held inputs and
-        steps), ``values.npz`` (every variable's values as they stand, running totals among them; the held values;
+        The folder gets ``manifest.json`` (the model's identity: the geometry's, engine's and kinetics' SHA-256, the
+        plan HDF's, ``.b##``'s and ``.bc##``'s fingerprints, the settings and the variables; the time, the windows so far, the held inputs, and the water quality's held inputs and
+        steps), ``values.npz`` (the plan's boundary series up to its end; every variable's values as they stand, running totals among them; the held values;
         series set for the next update; each window's series; the water quality state, float64 as the engine's
         restart holds it, and the last hydraulic row carried into the next window), the hydraulic restart file
         HEC-RAS wrote at the last update's end (``hydraulics/``), and with water quality the last window's output
@@ -953,7 +983,10 @@ class HecRasBmi(Bmi):
                   "held_lat": {label: [[d, q] for d, q in pts] for label, pts in w.held_lat.items()},
                   "steps": [list(s) for s in w.steps], "last_row": last, "files": files,
                   "state": w.state is not None}
-        manifest = {"format": STATE_FORMAT, "hecras_bmi": _version(), "model": self._identity(),
+        model, series = self._identity()
+        for j, (t, v) in enumerate(ST.over(series, self._end)[k] for k in model["series"]):
+            arrays[f"plan_series.{j}.times"], arrays[f"plan_series.{j}.values"] = t, v
+        manifest = {"format": STATE_FORMAT, "hecras_bmi": _version(), "model": model,
                     "time": self._t, "restart": self._restart, "windows": windows, "pending": pending,
                     "water_quality": wq}
         np.savez(folder / STATE_VALUES, **arrays)
@@ -963,9 +996,14 @@ class HecRasBmi(Bmi):
     def load_state(self, folder: str | os.PathLike) -> None:
         """Continue a run that ``save_state`` saved, in this freshly initialized model: after ``initialize``, before
         the first update. The model must be the one saved: the same plan, ``.b##``, geometry and (with water
-        quality) ``.bc##`` and kinetics files, byte for byte; the same HEC-RAS engine; the same settings
-        (``time_step``, ``threads``, and the water quality's step, ``cell_length``, pathways, summary, output and
-        engine); and the same variables and grids. Anything else is refused, naming what differs."""
+        quality) ``.bc##`` and kinetics; the same HEC-RAS engine; the same settings (start, ``time_step``,
+        ``threads``, and the water quality's step, ``cell_length``, pathways, summary, output and engine); and the
+        same variables and grids. The plan may end later than the saved run's did (staged again by Ras.exe with only
+        its end changed): its plan HDF, ``.b##`` and ``.bc##`` may then differ in their end, in their boundary series
+        after the saved plan's end, and in what Ras.exe writes at every run (when, and the folder); over the saved
+        plan's span every series must be the saved one, point for point. Anything else is refused, naming what
+        differs (docs/restart-tests.md, "Saved runs"). A state saved by hecras-bmi 0.9.x (format 1) needs every
+        file byte for byte, the end included."""
         self._check_open()
         if self.windows or self._t:
             raise RuntimeError("load_state: after initialize, before the first update")
@@ -974,16 +1012,31 @@ class HecRasBmi(Bmi):
         if not mf.is_file():
             raise FileNotFoundError(f"load_state: no {STATE_MANIFEST} in {folder}")
         man = json.loads(mf.read_text())
-        if man.get("format") != STATE_FORMAT:
-            raise ValueError(f"load_state: saved state format {man.get('format')}, this hecras-bmi reads "
+        if man.get("format") not in (1, STATE_FORMAT):
+            raise ValueError(f"load_state: saved state format {man.get('format')}, this hecras-bmi reads 1 and "
                              f"{STATE_FORMAT}")
-        here, saved = self._identity(), man["model"]
+        if man["format"] == 1:
+            here, series = self._identity_v1(), {}
+        else:
+            here, series = self._identity()
+        saved = man["model"]
         diff = [f"the {k} file differs from the one saved with" if k in saved["files"] and k in here["files"]
                 else f"the {k} file is {'here only' if k in here['files'] else 'missing here'}"
                 for k in dict.fromkeys([*here["files"], *saved["files"]])
                 if saved["files"].get(k) != here["files"].get(k)]
+        names = {"plan": "plan HDF", "b": f".b{self.plan}", "bc": f".bc{self.plan}"}
+        for k in dict.fromkeys([*here.get("contents", {}), *saved.get("contents", {})]):
+            if saved["contents"].get(k) != here["contents"].get(k):
+                diff.append(f"the {names[k]} differs from the one saved with in more than its end and its boundary "
+                            f"series" if k in saved["contents"] and k in here["contents"]
+                            else f"the {names[k]} is {'here only' if k in here['contents'] else 'missing here'}")
         a, b = saved["settings"], here["settings"]
+        if man["format"] > 1 and b["end"] < a["end"] - 1e-6:
+            diff.append(f"the plan ends at {b['end']:g} s, before the saved plan's end, {a['end']:g} s (a later end "
+                        "is allowed, not an earlier one)")
         for k in dict.fromkeys([*b, *a]):
+            if k == "end" and man["format"] > 1:
+                continue
             if a.get(k) != b.get(k):
                 if isinstance(a.get(k), dict) and isinstance(b.get(k), dict):
                     diff += [f"water_quality {j} {a[k].get(j)!r} saved, {b[k].get(j)!r} here"
@@ -992,6 +1045,17 @@ class HecRasBmi(Bmi):
                     diff.append(f"{k} {a.get(k)!r} saved, {b.get(k)!r} here")
         if saved["variables"] != here["variables"] or saved["grids"] != here["grids"]:
             diff.append("the variables or their grids differ")
+        if man["format"] > 1 and not diff:
+            if saved["series"] != here["series"]:
+                gone, new = sorted(set(saved["series"]) - set(here["series"])), sorted(set(here["series"]) - set(saved["series"]))
+                diff.append(f"the boundary series differ: {gone[:3]} saved only, {new[:3]} here only")
+            else:
+                with np.load(folder / STATE_VALUES) as z:
+                    for j, k in enumerate(saved["series"]):
+                        why = ST.same_over((z[f"plan_series.{j}.times"], z[f"plan_series.{j}.values"]), series[k],
+                                           a["end"])
+                        if why:
+                            diff.append(f"the boundary series {k} differs over the saved plan's span, {why}")
         if diff:
             raise ValueError("load_state: not the model the state was saved from: " + "; ".join(diff))
         if man["restart"] is not None:
