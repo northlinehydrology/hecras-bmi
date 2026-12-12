@@ -1,0 +1,2 @@
+# evidence/: files kept byte for byte as HEC-RAS wrote or read them (CRLF included); SHA-256s are recorded
+evidence/** -text
