@@ -7,10 +7,12 @@
 HEC-RAS 7.0.1's engine takes a cell's length as its upstream cross section's ZSTRT, a start elevation
 (docs/water-quality.md, "Cell length"). Checks, and prints:
 - the engine took each cell's channel length (the sum of the geometry's channel lengths between its faces);
-- each cell's volume and surface area are the mean of its two faces' flow areas and top widths, at the window's
-  water surfaces in its property tables, times the channel length (most cells within 0.1%, as 0.6.0 found for
-  ZSTRT: a few cells with the water near the bottom of their tables interpolate a little differently), and the
-  reach's water within 1%;
+- each cell's volume and surface area are HEC-RAS's own times its channel length over its ZSTRT (within 0.1%, at
+  every cell and output);
+- each cell's volume is the mean of its two faces' flow areas, at the window's water surfaces in its property
+  tables, times the channel length (98% of values within 2%, and the reach's water within 1%; the share within
+  0.1% falls at low water, in HEC-RAS's own run against ZSTRT just the same: cells with the water near the bottom
+  of their tables interpolate differently);
 - depth (volume over surface area) and flow are the same in both runs;
 and the temperature each gives, at the cells named and over the reach. Saves both runs' series as
 <work>/cell_length.npz. Exits 1 if a check fails. Needs HEC's Linux engine ($HECRAS_ENGINE) and the Windows water
@@ -126,12 +128,17 @@ def main(argv=None) -> int:
         share = float((rv < 1e-3).mean())
         dd = float(np.nanmax(np.abs(hc["depth"] / he["depth"] - 1)))
         dq = float(np.nanmax(np.abs(hc["flow"] - he["flow"])))
+        with np.errstate(invalid="ignore", divide="ignore"):
+            sv = float(np.nanmax(np.abs(hc["volume"] / he["volume"] / (L / z) - 1)))
+            ss = float(np.nanmax(np.abs(hc["surface_area"] / he["surface_area"] / (L / z) - 1)))
         print(f"window {k}: volume against mean face area x channel length: {share:.1%} of {rv.size} within 0.1%, "
               f"{(rv < 0.02).mean():.1%} within 2%, largest {rv.max():.2%}; surface area: {(rs < 1e-3).mean():.1%} "
               f"within 0.1%; reach total within {tot:.2%}; reach water {hc['volume'][-1].sum():,.0f} m3 "
               f"(HEC-RAS's own engine: {he['volume'][-1].sum():,.0f}); depth vs HEC-RAS's own within {dd:.2e}, "
-              f"flow within {dq:.2e} m3/s")
-        ok &= keep.sum() > 0 and share >= 0.9 and (rv < 0.02).mean() >= 0.98 and tot < 0.01 and dd < 2e-3 and np.array_equal(tc, te)
+              f"flow within {dq:.2e} m3/s; volume and surface area against HEC-RAS's own x length / ZSTRT within "
+              f"{sv:.3%} and {ss:.3%}")
+        ok &= (keep.sum() > 0 and np.array_equal(tc, te) and sv < 1e-3 and ss < 1e-3 and (rv < 0.02).mean() >= 0.98
+               and tot < 0.01 and dd < 2e-3)
 
     d = ch["T"] - eng["T"]
     print(f"temperature, channel lengths against HEC-RAS's own, {len(ch['t'])} rows x {lay.n_cells} cells: mean "
