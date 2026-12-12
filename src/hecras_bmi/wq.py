@@ -31,7 +31,7 @@ import re
 import shutil
 import time
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import h5py
@@ -333,6 +333,183 @@ def read_series(path: Path, lay: "Layout", constituent: str = "Water Temperature
     return [stamps[k] for k in keep], values[keep]
 
 
+# ---------------------------------------------------------------- binary output (.wq##)
+
+MISSING = float(np.finfo(np.float32).max)   # the engine's "no value" (a boundary record's hydraulics)
+HYDRAULICS = {"volume": ("Volume", "m3"), "surface_area": ("Surface Area", "m2"), "flow": ("Flow", "m3/s"),
+              "depth": ("Depth", "m")}
+
+
+@dataclass
+class Output:
+    """The engine's binary output (``.wq##``) for one run, cells in a layout's order.
+
+    ``days`` is each row's time in days from ``start`` (the run's start); ``cells[row, cell, variable]`` and
+    ``boundaries[name][row, variable]`` are the engine's single-precision values, NaN where it wrote none (the
+    boundary records carry the constituents only). ``names`` and ``units`` are the variables as the file lists them;
+    a pathway's name appears twice, and its first column holds the values. ``lengths`` is what the engine took as each
+    cell's length: in HEC-RAS 7.0.1 its upstream cross section's ``ZSTRT`` (docs/water-quality.md)."""
+    start: datetime
+    days: np.ndarray
+    names: list[str]
+    units: list[str]
+    cells: np.ndarray
+    boundaries: dict[str, np.ndarray]
+    lengths: np.ndarray
+
+    def column(self, name: str) -> np.ndarray:
+        """A variable at every row and cell, float64 (the first column of that name)."""
+        if name not in self.names:
+            raise KeyError(f"no {name!r} in the engine's output ({self.names})")
+        return self.cells[:, :, self.names.index(name)].astype(np.float64)
+
+    def cut(self, after: datetime | None = None, until: datetime | None = None) -> "Output":
+        """Only the rows with after < time <= until (to a millisecond)."""
+        t = np.round(self.days * 86400, 3)
+        keep = np.ones(len(t), bool)
+        if after is not None:
+            keep &= t > round((after - self.start).total_seconds(), 3)
+        if until is not None:
+            keep &= t <= round((until - self.start).total_seconds(), 3)
+        return Output(self.start, self.days[keep], self.names, self.units, self.cells[keep],
+                      {k: v[keep] for k, v in self.boundaries.items()}, self.lengths)
+
+    def times(self) -> list[datetime]:
+        return [self.start + timedelta(seconds=float(s)) for s in np.round(self.days * 86400, 3)]
+
+
+def read_output(path: Path, lay: "Layout | None" = None) -> Output:
+    """The engine's binary output, ``.wq##`` (read from HEC-RAS 7.0.1's own files; docs/water-quality.md).
+
+    Little-endian. A header of 32-character labels, each followed by its value: the first row's position and the
+    row length (4-byte words, counted from 1), the version, the start date and time, the numbers of storage areas,
+    reaches and variable groups; then each group's variables (32-character name, 32-character units), each reach
+    (river and reach, 16 characters each, and its record count) and its records (a label, the cell number, the
+    upstream and downstream station, 16 characters each, 32 empty bytes and a float32 length); then the rows: the
+    time in days (float64) and every record's variables (float32). A reach's records are its upstream boundary, its
+    cells in order and its downstream boundary. With ``lay``, cells come in the layout's order (the BMI's grid)."""
+    b = Path(path).read_bytes()
+    pos = 0
+
+    def label() -> str:
+        nonlocal pos
+        pos += 32
+        return b[pos - 32:pos].decode("latin-1").strip()
+
+    def i4() -> int:
+        nonlocal pos
+        pos += 4
+        return int(np.frombuffer(b, "<i4", 1, pos - 4)[0])
+
+    def text(n: int) -> str:
+        nonlocal pos
+        pos += n
+        return b[pos - n:pos].decode("latin-1").strip("\0 ")
+
+    if not b.startswith(b"FIRST TIME SERIES POINTER"):
+        raise ValueError(f"{path}: not a HEC-RAS water quality output file (.wq##)")
+    head: dict = {}
+    for _ in range(2):
+        k = label()
+        head[k] = i4()
+    k = label()
+    head[k] = (i4(), i4(), i4())
+    k = label()
+    head[k] = text(12)
+    k = label()
+    head[k] = text(4)
+    for _ in range(3):
+        k = label()
+        head[k] = i4()
+    if head.get("NUMBER OF STORAGE AREAS (SA)"):
+        raise NotImplementedError(f"{path}: storage area records in the water quality output aren't read yet")
+    groups: dict[str, list[tuple[str, str]]] = {}
+    while b[pos:pos + 3] == b"VG ":
+        k, n = label(), i4()
+        groups[k] = [(text(32), text(32)) for _ in range(n)]
+    over, xs = groups.get("VG TIME SERIES OVERALL"), groups.get("VG CROSS SECTIONS (XS)")
+    if over != [("Time", "DOUBLE PRECISION DAYS")] or not xs:
+        raise ValueError(f"{path}: unexpected variable groups {list(groups)}")
+    recs = []   # (river, reach, cell number, upstream station, downstream station or boundary, length)
+    for _ in range(head["NUMBER OF REACHES"]):
+        if not label().startswith("RIVER NAME"):
+            raise ValueError(f"{path}: expected a reach at byte {pos - 32}")
+        river, reach, n = text(16), text(16), i4()
+        for _ in range(n):
+            label()
+            idx, up, dn = i4(), text(16), text(16)
+            pos += 32
+            recs.append((river, reach, idx, up, dn, float(np.frombuffer(b, "<f4", 1, pos)[0])))
+            pos += 4
+    first, words = head["FIRST TIME SERIES POINTER"], head["TIME SERIES POINTER OFFSET"]
+    nv = len(xs)
+    size = 8 + 4 * len(recs) * nv
+    if size != 4 * (words - 1) or label() != "START OF TIME SERIES DATA" or pos != 4 * (first - 1):
+        raise ValueError(f"{path}: the rows don't start or measure as its header says")
+    if (len(b) - pos) % size:
+        raise ValueError(f"{path}: {len(b) - pos} bytes of rows isn't a whole number of {size}-byte rows "
+                         "(did the engine stop while writing?)")
+    rows = np.frombuffer(b, np.dtype([("t", "<f8"), ("v", "<f4", (len(recs), nv))]), offset=pos)
+    vals = rows["v"].astype(np.float32)
+    vals[vals == np.float32(MISSING)] = np.nan
+    bnd = {f"{r[0]}/{r[1]}/{r[3]} {r[4]}": vals[:, k, :] for k, r in enumerate(recs) if r[4].endswith("Boundary")}
+    cell = [k for k, r in enumerate(recs) if not r[4].endswith("Boundary")]
+    if lay is not None:
+        at = {(" ".join(r[0].split()), " ".join(r[1].split()), r[3], r[4]): k for k, r in enumerate(recs)}
+        cell = []
+        for up, dn in lay.cell_faces:
+            (river, reach, rs_up), rs_dn = lay.face_loc[up - 1], lay.face_loc[dn - 1][2]
+            key = (" ".join(river.split()), " ".join(reach.split()), rs_up, rs_dn)
+            if key not in at:
+                raise KeyError(f"{path}: no record for cell {river}/{reach}/{rs_up} - {rs_dn}")
+            cell.append(at[key])
+    start = datetime.strptime(head["STARTING DATE"] + head["STARTING TIME"].rjust(4, "0"), "%d%b%Y%H%M")
+    return Output(start, rows["t"].astype(np.float64), [n for n, _ in xs], [u for _, u in xs], vals[:, cell, :], bnd,
+                  np.array([recs[k][5] for k in cell], dtype=np.float64))
+
+
+def hydraulics(out: Output) -> dict[str, np.ndarray]:
+    """Each cell's volume (m3), surface area (m2), flow (m3 s-1) and depth (m) at every row, as the engine wrote
+    them (an SI .bc##'s output)."""
+    got = {}
+    for key, (name, unit) in HYDRAULICS.items():
+        k = out.names.index(name) if name in out.names else None
+        if k is None or out.units[k] != unit:
+            raise ValueError(f"the engine's output has no {name} in {unit} ({list(zip(out.names, out.units))})")
+        got[key] = out.column(name)
+    return got
+
+
+def pathways(out: Output, names: list[str]) -> dict[str, np.ndarray]:
+    """Each named pathway at every row and cell (the first of its two columns; the second is written as 0)."""
+    missing = [n for n in names if n not in out.names]
+    if missing:
+        raise KeyError(f"no pathway {missing} in the engine's output: was its output flag set?")
+    return {n: out.column(n) for n in names}
+
+
+# ---------------------------------------------------------------- the engine's water continuity summary
+
+SUMMARY = ("cells", "reach_in", "reach_out", "lateral_in", "lateral_out", "error")
+_SUMMARY_ROW = re.compile(r"^\s*([-\d.Ee+]+)\|\s*" + r"\s+".join([r"([-\d.Ee+]+)"] * 6) + r"\|\s*$", re.M)
+
+
+def read_summary(msg: Path) -> tuple[np.ndarray, dict[str, np.ndarray]]:
+    """The engine's water continuity summary from its message file (``System Summary = T`` in the .bc##).
+
+    Returns (days from the run's start, columns), one row per computation step, every column in m3 as the engine
+    prints it (six or four significant digits): ``cells``, the water in all cells; ``reach_in`` and ``reach_out``,
+    over the step at the reaches' ends; ``lateral_in`` and ``lateral_out``, over the step through lateral inflows
+    and withdrawals; ``error``, the engine's continuity error over the step."""
+    t = Path(msg).read_bytes().decode("latin-1")
+    if "System summary information" not in t:
+        raise ValueError(f"{msg}: no system summary (set System Summary = T in the .bc##)")
+    rows = np.array([[float(x) for x in m.groups()] for m in _SUMMARY_ROW.finditer(t)], dtype=np.float64)
+    if rows.size == 0:
+        raise ValueError(f"{msg}: the system summary has no rows")
+    return rows[:, 0], {k: rows[:, j + 1] for j, k in enumerate(SUMMARY)}
+
+
 def step_range(msg: Path) -> tuple[float, float]:
     """(min, max) computation step in seconds, from the engine's message file (in min, or sec under a minute)."""
     t = Path(msg).read_bytes().decode("latin-1")
@@ -468,6 +645,29 @@ def lateral_label(b_key: str, lay: Layout) -> str | None:
     return hits[0] if hits else None
 
 
+# ---------------------------------------------------------------- kinetics pathways
+
+def _names(a) -> list[str]:
+    return [(n.decode("latin-1") if isinstance(n, bytes) else str(n)).strip() for n in a]
+
+
+def _selected_libraries(h: h5py.File) -> list[h5py.Group]:
+    out = []
+    for g in h[f"{KINETICS}/Kinetics Libraries"].values():
+        sel = g.attrs.get("Is Selected", b"False")
+        if (sel.decode() if isinstance(sel, bytes) else str(sel)).strip() == "True" and "Pathways" in g:
+            out.append(g)
+    return out
+
+
+def pathway_names(hdf: Path) -> set[str] | None:
+    """The pathways of a plan HDF's selected kinetics libraries, or None if it has no kinetics."""
+    with h5py.File(hdf, "r") as h:
+        if KINETICS not in h:
+            return None
+        return {n for g in _selected_libraries(h) for n in _names(g["Pathways"]["Pathway Name"][()])}
+
+
 # ---------------------------------------------------------------- windows
 
 # the .bc's met series: (BMI input name, units, factor from .bc units to SI). An SI .bc holds deg C, mb and W m-2.
@@ -492,11 +692,19 @@ class WqWindows:
     the run times (one fixed step past the window's end, restart half a step before it, so the restart is the
     state at the window's end), the initial conditions (from the previous window's restart; the first window keeps
     the template's), the series shifted to the window's start, and any held inputs.
+
+    The engine's own outputs, which change no result (docs/water-quality.md): ``pathways`` names kinetics pathways
+    whose output flags are set in each window's plan HDF (the energy budget's heat terms, ``q_net`` and its parts),
+    with the pathway step set to the computation step; ``summary`` sets ``System Summary`` (the water continuity
+    table in the message file); ``every_step`` sets ``Output Interval`` to the computation step.
     """
 
     def __init__(self, template: Path, project: str, plan: str, geom: str, folder: Path, engine: WqEngine,
-                 step: float | None = None, kinetics: Path | None = None, keep: Path | None = None):
+                 step: float | None = None, kinetics: Path | None = None, keep: Path | None = None,
+                 pathways: list[str] | None = None, summary: bool = False, every_step: bool = False):
         self.template = Bc.read(template)
+        self.pathways = list(pathways or [])
+        self.summary, self.every_step = bool(summary), bool(every_step)
         # where to keep each window's cell output (.wq##.hdf) under a dated name; None: only the last window's
         self.keep = Path(keep) if keep else None
         # the kinetics (Event Conditions/Water Quality) the engine reads from the plan HDF; a plan preprocessed
@@ -539,13 +747,52 @@ class WqWindows:
         """The last window's cell output, ``<project>.wq##.hdf`` in the run folder (replaced by the next window)."""
         return self.folder / f"{self.project}.wq{self.plan}.hdf"
 
-    def kept_name(self, start: datetime) -> str:
-        return f"{self.project}.wq{self.plan}.{start:%Y%m%dT%H%M}.hdf"
+    def kept_name(self, start: datetime, kind: str = "hdf") -> str:
+        """A kept window file's name: ``hdf`` the cell output (.wq##.hdf), ``output`` the binary output (.wq##),
+        ``messages`` the message file (.wq_msg##)."""
+        stamp = f"{start:%Y%m%dT%H%M}"
+        return {"hdf": f"{self.project}.wq{self.plan}.{stamp}.hdf", "output": f"{self.project}.wq{self.plan}.{stamp}",
+                "messages": f"{self.project}.wq_msg{self.plan}.{stamp}"}[kind]
+
+    @property
+    def binary(self) -> Path:
+        """The last window's binary output, ``<project>.wq##``."""
+        return self.folder / f"{self.project}.wq{self.plan}"
+
+    @property
+    def messages(self) -> Path:
+        """The last window's message file, ``<project>.wq_msg##``."""
+        return self.folder / f"{self.project}.wq_msg{self.plan}"
+
+    def outputs(self, start: datetime, end: datetime, path: Path | None = None) -> Output:
+        """A window's binary output (``read_output``), rows after start up to and including end; from ``path`` (a
+        kept file) or the last window's."""
+        f = Path(path) if path is not None else self.binary
+        if not f.exists():
+            raise FileNotFoundError(f"{f}: no water quality output (no window has run, or the engine wrote none)")
+        return read_output(f, self.layout).cut(start, end)
+
+    def summaries(self, start: datetime, end: datetime,
+                  path: Path | None = None) -> tuple[list[datetime], dict[str, np.ndarray]]:
+        """A window's water continuity summary (``read_summary``), rows after start up to and including end."""
+        if not self.summary:
+            raise ValueError("no summary: set summary = true in [water_quality]")
+        f = Path(path) if path is not None else self.messages
+        days, cols = read_summary(f)
+        # days from the window's start, printed to six decimals (0.09 s): put on the step they round from
+        secs = np.round(days * 86400 / self.step) * self.step
+        keep = (secs > 0) & (secs <= (end - start).total_seconds() + 1e-6)
+        return [start + timedelta(seconds=float(x)) for x in secs[keep]], {k: v[keep] for k, v in cols.items()}
 
     def series(self, start: datetime, end: datetime, constituent: str = TEMPERATURE,
                path: Path | None = None) -> tuple[list[datetime], np.ndarray]:
         """A window's output series at every cell, rows after start up to and including end (``read_series``);
         from ``path`` (a kept file) or the last window's output."""
+        if self.every_step:
+            # at every step the engine's .wq##.hdf leaves a row out and its stamps run a row ahead; its binary output
+            # has every row at its time (docs/water-quality.md)
+            o = self.outputs(start, end, None if path is None else Path(str(path)[:-len(".hdf")]))
+            return o.times(), o.column(constituent)
         f = Path(path) if path is not None else self.output
         if not f.exists():
             raise FileNotFoundError(f"{f}: no water quality output (no window has run, or the engine wrote none)")
@@ -565,6 +812,12 @@ class WqWindows:
         days = secs / 86400
         b = self.template.copy()
         b.window(start, days, self.step, hydro_start=start)
+        if self.summary:
+            b._set_flag("System Summary", True)
+        if self.every_step:
+            b.set("Output Interval", repr(self.step / 86400))
+        if self.pathways:
+            b.set("Pathway Time Step(d)", repr(self.step / 86400))
         b.set_file("Hydrodynamics File", self.hdf)
         b.set_file("XS Property Tables File", xs_tables.name)
         b.set_restart_name(self.restart)
@@ -595,6 +848,8 @@ class WqWindows:
         shutil.copy2(hydraulics, f / self.hdf)
         self._carry_start(f / self.hdf)
         self._add_kinetics(f / self.hdf)
+        if self.pathways:
+            self.set_pathways(f / self.hdf)
         if xs_tables.exists():   # steady hydraulics' property tables; unsteady runs read the plan HDF
             shutil.copy2(xs_tables, f / xs_tables.name)
         self.engine.run(f, self.hdf)
@@ -613,6 +868,9 @@ class WqWindows:
         if self.keep is not None and self.output.exists():
             self.keep.mkdir(parents=True, exist_ok=True)
             shutil.copy2(self.output, self.keep / self.kept_name(start))
+            for kind, src in (("output", self.binary), ("messages", self.messages)):
+                if src.exists():
+                    shutil.copy2(src, self.keep / self.kept_name(start, kind))
         return st
 
     @staticmethod
@@ -648,6 +906,23 @@ class WqWindows:
                     raise WqEngineError(f"{self.kinetics} has no {KINETICS}")
                 h.require_group("Event Conditions")
                 k.copy(k[KINETICS], h["Event Conditions"], "Water Quality")
+
+    def set_pathways(self, hdf: Path) -> None:
+        """Set the output flag of each of ``pathways`` in the plan HDF's selected kinetics libraries."""
+        with h5py.File(hdf, "r+") as h:
+            if KINETICS not in h:
+                raise WqEngineError(f"{hdf}: no {KINETICS} (water quality kinetics) to set pathways in")
+            found = set()
+            for g in _selected_libraries(h):
+                x = g["Pathways"][()]
+                for k, n in enumerate(_names(x["Pathway Name"])):
+                    found.add(n)
+                    if n in self.pathways:
+                        x["Output"][k] = 1
+                g["Pathways"][...] = x
+        missing = [n for n in self.pathways if n not in found]
+        if missing:
+            raise WqEngineError(f"no pathway {missing} in the plan's selected kinetics; it has {sorted(found)}")
 
     def _carry_start(self, hdf: Path) -> None:
         """Give a restarted window's first output row the previous window's last: the same instant.

@@ -437,8 +437,11 @@ def test_windows_keep_each_series_under_its_date_and_join_without_repeats(tmp_pa
     for a, b in zip(days, days[1:]):
         _hydraulics(hyd, [[0, 0], [1, 1]])
         w.run(a, b, hyd, tmp_path / "none.c01")
-    kept = sorted(p.name for p in (tmp_path / "kept").iterdir())
+    kept = sorted(p.name for p in (tmp_path / "kept").iterdir() if p.suffix == ".hdf")
     assert kept == ["WaterQualityExamp.wq02.20000821T0000.hdf", "WaterQualityExamp.wq02.20000822T0000.hdf"]
+    # the message files beside them (the engine's binary output too, when it writes one)
+    assert sorted(p.name for p in (tmp_path / "kept").iterdir() if p.suffix != ".hdf") == [
+        "WaterQualityExamp.wq_msg02.20000821T0000", "WaterQualityExamp.wq_msg02.20000822T0000"]
     first = w.series(days[0], days[1], path=tmp_path / "kept" / kept[0])
     last = w.series(days[1], days[2])                       # the run folder's: the last window's
     assert np.array_equal(last[1], w.series(days[1], days[2], path=tmp_path / "kept" / kept[1])[1])
@@ -591,3 +594,171 @@ def test_saline_lateral_set_through_the_bmi_matches_the_studys_plan():
         assert main([stage, "--days", "2", "--work", str(work), "--engine", str(ENGINE)]) == 0
     finally:
         shutil.rmtree(work, ignore_errors=True)
+
+
+# ---------------------------------------------------------------- the engine's own outputs (0.6.0)
+#
+# wq_nutrient_day1.wq02 and .wq_msg02: RasWaterQuality.exe 7.0.1's binary output and message file for day 1 of the
+# unsteady Nutrient model run through the BMI with pathways (q_net and its five parts), the summary and output at
+# every 600 s step (scripts/wq_outputs_test.py), cut to the header and the first seven rows (the message file to
+# its first eight summary rows and its closing lines).
+
+def _out():
+    from hecras_bmi.wq import read_output
+    return read_output(DATA / "wq_nutrient_day1.wq02", layout(Bc.read(DATA / "wq_nutrient_unsteady.bc02")))
+
+
+def test_read_output_reads_the_engines_binary():
+    o = _out()
+    assert o.start == datetime(2000, 8, 21)
+    assert np.allclose(o.days * 86400, [0, 600, 1200, 1800, 2400, 3000, 3600], atol=1e-6)
+    assert o.cells.shape == (7, 17, 49)
+    assert o.names[:9] == NAMES[:8] + ["Water Temperature"] and o.names[9:17] == [
+        "Depth", "Velocity", "Shear Velocity", "Flow", "Slope", "Top Width", "Surface Area", "Volume"]
+    assert o.units[o.names.index("Volume")] == "m3" and o.units[o.names.index("Flow")] == "m3/s"
+    assert o.names.count("q_net") == 2           # each pathway twice; the first holds the values
+    # the boundary records carry the constituents, not the hydraulics
+    assert sorted(o.boundaries) == ["Chester Creek/Upstream Reach/0 DS Boundary",
+                                    "Chester Creek/Upstream Reach/13.6 US Boundary"]
+    us = o.boundaries["Chester Creek/Upstream Reach/13.6 US Boundary"]
+    assert np.all(np.isfinite(us[:, o.names.index("Water Temperature")]))
+    assert np.all(np.isnan(us[:, o.names.index("Volume")]))
+
+
+def test_read_output_hydraulics_and_pathways_hold_together():
+    from hecras_bmi.wq import hydraulics, pathways
+    o = _out()
+    h = hydraulics(o)
+    r = slice(1, None)                            # row 0, the run's start, has no hydraulics yet (0)
+    assert np.all(h["volume"][0] == 0)
+    assert np.allclose(h["depth"][r], h["volume"][r] / h["surface_area"][r], rtol=1e-6)
+    assert np.all(h["flow"][r] > 0)
+    p = pathways(o, ["q_net", "q_solar0", "q_longwave_down", "q_longwave_up", "q_latent", "q_sensible"])
+    parts = p["q_solar0"] + p["q_longwave_down"] + p["q_longwave_up"] + p["q_latent"] + p["q_sensible"]
+    assert np.allclose(parts, p["q_net"], atol=1e-3)
+    # the engine's shortwave, in W m-2, is the solar term
+    assert np.array_equal(p["q_solar0"], o.column("Solar Radiation"))
+    with pytest.raises(KeyError, match="output flag"):
+        pathways(o, ["TeqC"])
+
+
+def test_engine_cell_length_is_the_cross_sections_zstrt():
+    """HEC-RAS 7.0.1's engine takes a cell's length as its upstream cross section's ZSTRT (the start elevation of
+    its property tables), not the reach length; its volume and surface area follow (docs/water-quality.md)."""
+    o = _out()
+    with h5py.File(DATA / "models" / "nutrient-si" / "WaterQualityExamp.p02.tmp.hdf") as h:
+        x = h["Geometry/GeomPreprocess/XSEC Properties"]
+        zstrt, length = x["ZSTRT"][:17].astype(float), x["SLGCH"][:17].astype(float)
+    assert np.allclose(o.lengths, zstrt, rtol=1e-6)
+    assert not np.allclose(o.lengths, length, rtol=0.5)       # 1676 m against 420-850 m
+
+
+def test_read_output_cuts_rows_and_follows_the_layout(tmp_path):
+    from hecras_bmi.wq import read_output
+    o = _out()
+    c = o.cut(datetime(2000, 8, 21), datetime(2000, 8, 21, 0, 30))
+    assert [t.minute for t in c.times()] == [10, 20, 30] and c.cells.shape[0] == 3
+    lay = layout(Bc.read(DATA / "wq_nutrient_unsteady.bc02"))
+    lay.cell_faces = lay.cell_faces[::-1]                          # another grid order
+    r = read_output(DATA / "wq_nutrient_day1.wq02", lay)
+    assert np.array_equal(r.cells, o.cells[:, ::-1], equal_nan=True)
+    lay.cell_faces = [(1, 3)]
+    with pytest.raises(KeyError, match="no record for cell"):
+        read_output(DATA / "wq_nutrient_day1.wq02", lay)
+
+
+def test_read_output_refuses_what_it_cannot_read(tmp_path):
+    from hecras_bmi.wq import read_output
+    b = (DATA / "wq_nutrient_day1.wq02").read_bytes()
+    (tmp_path / "cut.wq02").write_bytes(b[:-100])
+    with pytest.raises(ValueError, match="whole number"):
+        read_output(tmp_path / "cut.wq02")
+    (tmp_path / "other.wq02").write_bytes(b"Version 4.0 March 2008" + b[22:])
+    with pytest.raises(ValueError, match="not a HEC-RAS water quality output"):
+        read_output(tmp_path / "other.wq02")
+    k = b.index(b"NUMBER OF STORAGE AREAS (SA)") + 32
+    (tmp_path / "sa.wq02").write_bytes(b[:k] + np.int32(2).tobytes() + b[k + 4:])
+    with pytest.raises(NotImplementedError, match="storage area"):
+        read_output(tmp_path / "sa.wq02")
+
+
+def test_read_summary_reads_the_continuity_table(tmp_path):
+    from hecras_bmi.wq import read_summary
+    days, c = read_summary(DATA / "wq_nutrient_day1.wq_msg02")
+    assert np.allclose(days * 86400, np.arange(1, 9) * 600, atol=0.1)
+    assert c["cells"][0] == 141634.0 and c["reach_in"][0] == 450.0 and c["error"][0] == 444.1
+    assert c["lateral_out"][5] == 600.0          # the model's -1 m3 s-1 lateral: 600 m3 a 600 s step
+    (tmp_path / "m").write_bytes(b"Maximum Time Step =   10.00 min\r\n")
+    with pytest.raises(ValueError, match="no system summary"):
+        read_summary(tmp_path / "m")
+
+
+def test_windows_write_the_output_flags(tmp_path):
+    eng = FakeEngine()
+    w = WqWindows(DATA / "wq_nutrient_unsteady.bc02", "WaterQualityExamp", "02", "01", tmp_path / "wq", eng, 600,
+                  pathways=["q_net", "TeqC"], summary=True, every_step=True)
+    hyd = tmp_path / "h.hdf"
+    _hydraulics(hyd, [[0, 0], [1, 1]])
+    with h5py.File(hyd, "r+") as h:
+        del h["Event Conditions"]
+    with h5py.File(DATA / "models" / "nutrient-si" / "WaterQualityExamp.p02.tmp.hdf") as k, h5py.File(hyd, "r+") as h:
+        h.require_group("Event Conditions")
+        k.copy(k["Event Conditions/Water Quality"], h["Event Conditions"], "Water Quality")
+    w.run(datetime(2000, 8, 21), datetime(2000, 8, 22), hyd, tmp_path / "none.c01")
+    b = eng.bcs[0]
+    assert b.get("System Summary") == "T"
+    assert float(b.get("Output Interval")) == 600 / 86400 and b.get("Output Interval") == repr(600 / 86400)
+    assert float(b.get("Pathway Time Step(d)")) == 600 / 86400
+    with h5py.File(tmp_path / "wq" / "WaterQualityExamp.p02.hdf") as h:
+        x = h["Event Conditions/Water Quality/Kinetics Libraries/TemperatureEnergyBudget/Pathways"][()]
+        on = {n.decode().strip(): int(v) for n, v in zip(x["Pathway Name"], x["Output"])}
+    assert on["q_net"] == 1 and on["TeqC"] == 1 and on["q_latent"] == 0
+    w.pathways = ["q_nett"]
+    with pytest.raises(WqEngineError, match="no pathway"):
+        w.run(datetime(2000, 8, 22), datetime(2000, 8, 23), hyd, tmp_path / "none.c01")
+
+
+def test_windows_leave_the_template_flags_alone_by_default(tmp_path):
+    eng = FakeEngine()
+    w = WqWindows(DATA / "wq_nutrient_unsteady.bc02", "WaterQualityExamp", "02", "01", tmp_path / "wq", eng, 600)
+    hyd = tmp_path / "h.hdf"
+    _hydraulics(hyd, [[0, 0], [1, 1]])
+    w.run(datetime(2000, 8, 21), datetime(2000, 8, 22), hyd, tmp_path / "none.c01")
+    t = w.template
+    assert [eng.bcs[0].get(k) for k in ("System Summary", "Output Interval", "Pathway Time Step(d)")] == \
+        [t.get(k) for k in ("System Summary", "Output Interval", "Pathway Time Step(d)")]
+
+
+def test_saline_output_volumes_from_the_geometry():
+    """The engine's cell volumes on the Saline-Raisin study's 99-day run (its plan 03, kept by the study): each
+    cell's volume is the mean of its two faces' flow areas, at the plan HDF's water surfaces, times the engine's
+    length (ZSTRT), and their sum is the reach's water as the engine holds it (HECRAS_BMI_SALINE=<study>/data/ras/stage)."""
+    import os
+    stage = os.environ.get("HECRAS_BMI_SALINE")
+    if not stage:
+        pytest.skip("needs the Saline-Raisin study: set HECRAS_BMI_SALINE=<study>/data/ras/stage")
+    from hecras_bmi.wq import hydraulics, read_output
+    run = Path(stage).parent / "runs" / "p03_unbroken" / "run" / "wq"
+    o = read_output(run / "Saline.wq03", layout(Bc.read(run / "Saline.bc03")))
+    h = hydraulics(o)
+    assert o.cells.shape == (2378, 126, 16)
+    with h5py.File(run / "Saline.p03.hdf") as f:
+        pt = f["Geometry/Cross Sections/Property Tables"]
+        info, val = pt["XSEC Info"][:], pt["XSEC Value"][:].astype(float)
+        ts = f[TS]
+        ws = ts["Cross Sections/Water Surface"][:].astype(float)
+        zstrt = f["Geometry/GeomPreprocess/XSEC Properties/ZSTRT"][:].astype(float)
+    k = 1500                                     # a row the plan HDF and the engine share (hourly)
+    area = []
+    for j in range(127):
+        s, n, _ = info[j]
+        t = val[s:s + n]
+        area.append(sum(np.interp(ws[k, j], t[:, 0], t[:, c]) for c in (1, 2, 3)))
+    area = np.array(area)
+    want = (area[:-1] + area[1:]) / 2 * zstrt[:126]
+    assert np.allclose(o.lengths, zstrt[:126], rtol=1e-6)
+    r = np.abs(h["volume"][k] / want - 1)
+    # a few cells, where the water sits near the bottom of their property tables, interpolate them a little
+    # differently (one, 4297 - 4147, by 12%)
+    assert (r < 1e-3).sum() >= 115 and (r < 0.02).sum() >= 125
+    assert h["volume"][k].sum() == pytest.approx(want.sum(), rel=1e-2)

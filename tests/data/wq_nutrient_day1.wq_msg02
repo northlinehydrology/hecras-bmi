@@ -1,0 +1,99 @@
+ 
+ Start simulation at :  0.000000000000000E+000
+ End of simulation at:   1.00694444444000     
+ Maximum time step:      600.000000000000     
+ 
+ Source Sink Frequency:           1
+ Pathways Time Step:     6.944444444444444E-003
+ 
+ Write output at dt=  6.944444444444444E-003
+ 
+ restart file:
+    write file at simulation time:  0.996527777778000     
+    write filename:
+ WaterQualityExamp.p02.wqrst                                                    
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                       
+ 
+ Non-conservative transport methology
+ Use Ultimate Limiter =  T
+ Compute Dispersion   =  F
+ Computed Dispersion Factor =    1.00000000000000     
+ 
+                                                                                                                                                                                                                                          Reading geometry data 
+ Reading cross section properites
+ completed reading cross section properties
+ 
+ 
+ Initial Conditions
+ 
+ Boundary conditions
+ boundary condition read in for face:           1  constituent:           1
+ boundary condition read in for face:           0  constituent:           1
+ boundary condition read in for face:           0  constituent:           1
+ boundary condition read in for face:           0  constituent:           1
+ boundary condition read in for face:           1  constituent:           2
+ boundary condition read in for face:           0  constituent:           2
+ boundary condition read in for face:           0  constituent:           2
+ boundary condition read in for face:           0  constituent:           2
+ boundary condition read in for face:           1  constituent:           3
+ boundary condition read in for face:           0  constituent:           3
+ boundary condition read in for face:           0  constituent:           3
+ boundary condition read in for face:           0  constituent:           3
+ boundary condition read in for face:           1  constituent:           4
+ boundary condition read in for face:           0  constituent:           4
+ boundary condition read in for face:           0  constituent:           4
+ boundary condition read in for face:           0  constituent:           4
+ boundary condition read in for face:           1  constituent:           5
+ boundary condition read in for face:           0  constituent:           5
+ boundary condition read in for face:           0  constituent:           5
+ boundary condition read in for face:           0  constituent:           5
+ boundary condition read in for face:           1  constituent:           6
+ boundary condition read in for face:           0  constituent:           6
+ boundary condition read in for face:           0  constituent:           6
+ boundary condition read in for face:           0  constituent:           6
+ boundary condition read in for face:           1  constituent:           7
+ boundary condition read in for face:           0  constituent:           7
+ boundary condition read in for face:           0  constituent:           7
+ boundary condition read in for face:           0  constituent:           7
+ boundary condition read in for face:           1  constituent:           8
+ boundary condition read in for face:           0  constituent:           8
+ boundary condition read in for face:           0  constituent:           8
+ boundary condition read in for face:           0  constituent:           8
+ boundary condition read in for face:           1  constituent:           9
+ boundary condition read in for face:           0  constituent:           9
+ boundary condition read in for face:           0  constituent:           9
+ boundary condition read in for face:           0  constituent:           9
+ End reading boundary conditions
+ 
+ About to start reading lateral boundary conditions
+ Read lateral boundary condition upstream RS:13.18    downstream RS:12.75   
+ Read lateral boundary condition upstream RS:10.2     downstream RS:9.35    
+ Read lateral boundary condition upstream RS:5.95     downstream RS:5.10    
+ End of reading lateral boundary conditions
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      About to read met datasets
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   Finished reading met datasets
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         About to read cell met dataset indicies
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      Finished reading cell met dataset indicies
+ 
+ System summary information
+ 
+      Sim Time|                                        Water Volume                        |
+              |  total in cells       reach       reach     lateral     lateral  continuity|
+              |                     inflows    outflows     inflows    outflows       error|
+        (days)|              m3          m3          m3          m3          m3          m3|
+      0.006944|    0.141634E+06  0.4500E+03  0.1052E+04  0.2000E+03  0.1000E+03  0.4441E+03|
+      0.013889|    0.141576E+06  0.4500E+03  0.1056E+04  0.4000E+03  0.2000E+03  0.3482E+03|
+      0.020833|    0.141518E+06  0.4500E+03  0.1060E+04  0.6000E+03  0.3000E+03  0.2511E+03|
+      0.027778|    0.141459E+06  0.4500E+03  0.1064E+04  0.8000E+03  0.4000E+03  0.1562E+03|
+      0.034722|    0.141402E+06  0.4500E+03  0.1068E+04  0.1000E+04  0.5000E+03  0.6025E+02|
+      0.041667|    0.141344E+06  0.4500E+03  0.1072E+04  0.1200E+04  0.6000E+03 -0.3572E+02|
+      0.048611|    0.141294E+06  0.4500E+03  0.1074E+04  0.1200E+04  0.6000E+03 -0.1707E+02|
+      0.055556|    0.141253E+06  0.4500E+03  0.1074E+04  0.1200E+04  0.6000E+03 -0.1748E+02|
+Maximum Time Step =    10.00 min
+Minimum Time Step =    10.00 min
+ Closing HDF5 groups, datasets, and hydrodynamics file
