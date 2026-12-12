@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.4.0 (2026-12-11)
 
 - **Staging a new project** (`hecras_bmi.stage`, command `hecras-bmi-stage`). From a model's own files (a new
   geometry, plan, unsteady flow and water quality file) to a folder `initialize` runs: `build` copies the project,
