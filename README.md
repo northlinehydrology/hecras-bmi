@@ -109,6 +109,39 @@ keep_results = false            # keep each window's results HDF in run_dir/resu
   NaN: HEC-RAS computes its initial conditions in the first run.
 - **Coordinates** are the model's own projection, in metres.
 
+### Series over an update
+
+`set_value` holds a boundary at one value over each update. A coupled model that has the hydrograph inside the day
+(HEC-HMS's hourly flow at RAS's upstream end, say) gives it beside the BMI, for the next update only:
+
+```python
+t = np.arange(25) * 3600.0                                       # s from now: the update's start to its end
+m.set_series("boundary_water__volume_flow_rate", [0], t, hourly) # m3 s-1, one row per boundary
+m.update()                                                       # runs the series' span exactly
+s = m.boundary_series("boundary_water__volume_flow_rate", 0)     # the points HEC-RAS read, and their volume
+p = m.plan_series("boundary_water__volume_flow_rate", 0, 0, 86400)   # the plan's own series over a span
+```
+
+- `set_series(name, inds, times, values)` takes flows (`boundary_water__volume_flow_rate`, m3 s-1; a negative flow on
+  a lateral inflow only) and, with `[water_quality]`, boundary water temperatures (`boundary_water__temperature`,
+  deg C). `times` are seconds from the current time, from 0 to the next update's end, and every point must fall on
+  the plan's output interval (`Base Output Interval`): the water quality engine reads an upstream end's flow, and the
+  water through a lateral, from the hydraulics' output, so points between outputs would reach it smoothed. A
+  hydrograph from another model then needs a plan whose output interval divides that model's step.
+- Each point is written where HEC-RAS reads the boundary, as `set_value` writes a constant: the `.b##` (cfs, eight
+  characters, hours), a 2D line's plan-HDF series (single precision), and with water quality a lateral's `.bc##`
+  series (m3 s-1) and a temperature's `.bc##` series (twelve characters, days). The window's files are read back.
+  The update must run the series' span exactly, or it stops; afterwards the boundary goes back to what `set_value`
+  holds, or its own series.
+- `boundary_water__volume_last_update` is the trapezoid of the points as written. `boundary_series(name, ind,
+  window=-1)` gives the series a window ran on at any flow or temperature boundary (a series set, a constant or the
+  plan's own), times in seconds since the plan's start, values SI, and a flow's volume. `plan_series` gives the
+  plan's own series over any span, for a caller that builds a series from it (a temperature mixed from the
+  boundary's own water and water added).
+- A constant given as a series runs bit-identical to the same constant held by `set_value`, and the plan's own
+  hourly hydrograph given as a series bit-identical to the plan run on its own (`docs/hecras-notes.md`, "Series over
+  an update").
+
 ### Water temperature
 
 HEC-RAS's 1D water quality (temperature by full energy budget, and nutrients) can run after each window's hydraulics.
@@ -270,7 +303,8 @@ the 2D ones are too large to keep here. `scripts/saline_lateral_test.py` runs th
 set through the BMI against the study's own plan with it (the study's staged plans, the VM);
 `scripts/wq_outputs_test.py` runs a plan with the water quality engine's own outputs off and on,
 `scripts/wq_lateral_signs_test.py` tests withdrawals on a lateral, and `scripts/wq_cell_length_test.py` runs a plan
-with `cell_length` "engine" and "channel" and checks the second's volumes (the VM). `tools/wq_cell_length_probe.py`
+with `cell_length` "engine" and "channel" and checks the second's volumes (the VM). `scripts/wq_series_test.py` gives flows and temperatures as series through both engines and checks them against
+the same values held (the VM). `tools/wq_cell_length_probe.py`
 has Windows HEC-RAS preprocess HEC's Nutrient Example with its lengths and datum changed, to see which length the
 engine takes.
 

@@ -1,5 +1,42 @@
 # Changelog
 
+## Unreleased
+
+- **Series over an update.** `HecRasBmi.set_series(name, inds, times, values)` sets flow boundaries
+  (`boundary_water__volume_flow_rate`, m3 s-1) and, with `[water_quality]`, boundary water temperatures
+  (`boundary_water__temperature`, deg C) to (time, value) points over the next update only, for a hydrograph another
+  model computes inside the day (HEC-HMS's hourly flow at RAS's upstream end). `times` are seconds from the current
+  time, 0 to the update's end. Each point is written where HEC-RAS reads the boundary, as a held constant is: the
+  `.b##` (cfs, hours), a 2D line's plan-HDF series, and with water quality a lateral's `.bc##` series (m3 s-1, the
+  `.b##`'s values converted) and a temperature's `.bc##` series; the window's files are read back.
+  `boundary_water__volume_last_update` is the trapezoid of the points as written. Refused: a point off the plan's
+  output interval (the water quality engine reads an upstream end's flow and a lateral's water from the hydraulics'
+  output rows, so a finer series would reach it smoothed; for HEC-HMS's hydrograph, a plan whose output interval
+  divides HMS's step), times not starting at 0 or not increasing, non-finite values, a negative flow other than on a
+  lateral, a lateral with no `.bc##` series, a series past the plan's end, and an update that doesn't run the series'
+  span exactly. After the update the boundary goes back to what `set_value` holds, or its own series.
+- `HecRasBmi.boundary_series(name, ind, window=-1)` gives the series a window ran on at any flow or temperature
+  boundary (a series, a constant or the plan's own), as the files hold it: times in seconds since the plan's start,
+  values SI, a flow's volume. `HecRasBmi.plan_series(name, ind, start, end)` gives the plan's own series over a
+  span, for a caller that builds a series from it (a temperature mixed from the boundary's own water and water
+  added). Both return a `BoundarySeries`.
+- Tested on HEC's Linux engine: Bald Eagle's hourly upstream hydrograph given as a series a day at a time runs
+  bit-identical to the plan's own (the same `.b01`, every result); a constant as a two-point or hourly series runs
+  bit-identical to the same constant held by `set_value`; on the SI Nutrient plan an hourly series on the inflow and on
+  a point lateral (a withdrawal part of the day) is HEC-RAS's flow at every output. In the VM
+  (`scripts/wq_series_test.py`), on the SI Nutrient plan and the Saline-Raisin study's plan 01, `cell_length`
+  "engine" and "channel": constants as series bit-identical to `set_value`'s (water quality state, series, continuity
+  summary, hydraulics); a varying series' `.bc##` lateral is its `.b##` converted, the engine's first-cell flow the
+  hydraulics' (difference 0), and the engine books the lateral's water each step at the series' flow at the step's end,
+  to its summary's printed digits.
+- A point inside a run of equal values in a `.bc##` series the wrapper writes is left out: the engine's interpolation
+  between equal values isn't exact (a constant as 25 points ran up to 9.9e-14 deg C off the same constant as two).
+  Series written by 0.7.0 (a held constant: two points) are unchanged. With nothing set as a series, 0.8.0 runs as
+  0.7.0: `scripts/saline_lateral_test.py` over 3 days under both, every window's `.b##`, `.bc##`, kept `.wq##.hdf`
+  (all datasets), `.wq##` and `.wq_msg##` identical, and the restart files (Dec 12, 2026).
+- `plan.Window` has `series_b` and `series_hdf`; `plan.b_series` and `plan.hdf_pairs` read a series back;
+  `WqWindows.run` takes `series_lat` and `series_bnd` for one window and keeps the window's `.bc##` as `bc`.
+
 ## 0.7.0 (2026-12-12)
 
 - **Opt-in correction of the water quality engine's cell length.** HEC-RAS 7.0.1's engine takes each cell's length

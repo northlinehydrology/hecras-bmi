@@ -105,6 +105,32 @@ units, 35.3147 times off for flows (3.28 for stages and gates) in an SI plan.
 The `.bc##` (water quality) is in the plan's units: an SI `.bc##` holds a lateral's flow in m3/s (`1`, `.5`, `-1` in
 the probe, as the `.u##` gave them). `docs/water-quality.md` has how the wrapper keeps it in step.
 
+## Series over an update
+
+`set_series` (0.8.0) writes a boundary's points for the next window where HEC-RAS reads that boundary, as a held
+constant is written: the `.b##`'s (hour, value) pairs, hours from the window's start in eight characters (`.25`,
+`1.5`; a 10-minute point is `.166667`, 0.0012 s off, and is read back that way), values in the `.b##`'s U.S.
+customary units; a 2D line's plan-HDF dataset as (day, value) in single precision; a 1D boundary's plan-HDF copy kept
+in step. HEC-RAS interpolates linearly between points, so a series of equal values is the constant. Tested on HEC's
+Linux engine (`tests/test_bmi.py`, Dec 12, 2026):
+
+- **The plan's own hydrograph, given as a series, is the plan's own run.** Bald Eagle's upstream hydrograph has a
+  point an hour in its `.b01`. Given through `set_series` a day at a time (the points from `plan_series`), each
+  window's `.b01` is the same file as the window cut from the plan's own series, and every result dataset is
+  bit-identical, over two daily windows.
+- **A constant given as a series is the constant held.** 1,234.5678 m3/s set with `set_value`, as a two-point series
+  and as 25 hourly points: every result bit-identical; the two-point series writes the same `.b01`, and the water
+  booked is the same number.
+- **HEC-RAS's flow is the series at every output.** On the SI Nutrient plan, an hourly series on the upstream inflow
+  (0.525 to 0.975 m3/s) and on a point lateral (-0.025 to 0.125 m3/s, a withdrawal part of the day): the upstream
+  cross section's flow, and the lateral's `Flow Lateral`, at each hourly output are the series (single precision),
+  except the lateral at a window's first output row, which a restarted window writes as 0 (`docs/water-quality.md`).
+
+Points must fall on the plan's output interval. The water quality engine reads an upstream end's flow, and the
+water through a lateral, from the hydraulics' output rows (`docs/water-quality.md`), so a series finer than the output
+interval would reach it smoothed, and its water and heat would differ from the hydraulics'. The hydraulics alone
+would take a finer series; the wrapper refuses it so the two engines see the same hydrograph.
+
 ## Restart files
 
 - Written at `Time to write IC` hours after the window's start, named `<project>.p##.<DDMMMYYYY> <HHMM>.rst` with
