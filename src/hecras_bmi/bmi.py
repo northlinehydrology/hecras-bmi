@@ -274,7 +274,7 @@ class HecRasBmi(Bmi):
                     bx, by = G.boundary_points(h, ids, self._xs, u.length, self._sa)
             self._ids[kind] = ids
             g.append(_Grid("points", ids, bx, by))
-            v[name] = _Var(k, units, np.array([b.value_at(0.0) * self._factor(kind) for b in items]))
+            v[name] = _Var(k, units, np.array([b.value_at(0.0) * b.si for b in items]))
             if kind == "flow":
                 v["boundary_water__volume"] = _Var(k, "m3", np.zeros(n))
                 v["boundary_water__volume" + LAST_UPDATE] = _Var(k, "m3", np.zeros(n))
@@ -413,9 +413,6 @@ class HecRasBmi(Bmi):
         if WQ_TEMP in self._vars:
             self._vars[WQ_TEMP].value[:] = state[:, self._wq.names.index(WQ.TEMPERATURE)]
 
-    def _factor(self, kind: str) -> float:
-        return self.units.flow if kind == "flow" else self.units.length
-
     def _gate_points(self, items: list[Boundary]):
         """A gate is named and placed by its structure: 'Inline Structures/Bald Eagle Loc Hav 81500/Gate #1'."""
         ids, x, y = [], [], []
@@ -455,10 +452,12 @@ class HecRasBmi(Bmi):
             for b, q in zip(items, self._held[kind]):
                 if np.isnan(q):
                     continue
+                # held in the units the engine reads it from (the .b##'s, or the plan HDF's for a 2D line); the
+                # other copy kept in step in its own units
                 if b.b_header:
                     cb[b.b_header] = q
                 if b.hdf_name:
-                    ch[b.hdf_name] = q
+                    ch[b.hdf_name] = q * b.si / b.hdf_si if b.b_header else q
         rain = {}
         if self._rain_depth is not None and not np.all(np.isnan(self._rain_held)):
             off = 0
@@ -559,10 +558,10 @@ class HecRasBmi(Bmi):
         h0, h1 = t0 / 3600, t1 / 3600
         for kind, items in self._bnd.items():
             held = self._held[kind]
-            f = self._factor(kind)
-            v[_KINDS[kind][0]].value[:] = [(q if not np.isnan(q) else b.value_at(h1)) * f for b, q in zip(items, held)]
+            v[_KINDS[kind][0]].value[:] = [(q if not np.isnan(q) else b.value_at(h1)) * b.si
+                                           for b, q in zip(items, held)]
             if kind == "flow":
-                vol = np.array([(q * (h1 - h0) if not np.isnan(q) else b.volume(h0, h1)) * 3600 * u.flow
+                vol = np.array([(q * (h1 - h0) if not np.isnan(q) else b.volume(h0, h1)) * 3600 * b.si
                                 for b, q in zip(items, held)])
                 v["boundary_water__volume" + LAST_UPDATE].value[:] = vol
                 v["boundary_water__volume"].value[:] += vol
@@ -705,7 +704,8 @@ class HecRasBmi(Bmi):
         """Set an input; it holds from the next update until set again.
 
         - ``boundary_water__volume_flow_rate`` (m3 s-1): a flow boundary or lateral inflow, as a constant flow over
-          each following update; ``boundary_water__volume_last_update`` gives the water it put in.
+          each following update; ``boundary_water__volume_last_update`` gives the water it put in. The .b## holds it
+          in cfs whatever the plan's units (stages, gates and groundwater stages in feet); the wrapper converts.
         - ``boundary_water_surface__elevation`` (m): a stage boundary.
         - ``structure_gate__opening_height`` (m, at least 0): a gate's opening.
         - ``groundwater_interflow_water_table__elevation`` (m): the groundwater stage behind an interflow; HEC-RAS
@@ -750,16 +750,15 @@ class HecRasBmi(Bmi):
         kind = next(k for k, (n, _) in _KINDS.items() if n == name)
         if kind == "gate" and np.any(src < 0):
             raise ValueError(f"{name}: gate openings must be at least 0")
-        f = self._factor(kind)
         for i, q in zip(inds, src):
             b = self._bnd[kind][i]
-            model = q / f
+            model = q / b.si                         # in the units the engine reads: the .b##'s are U.S. customary
             if b.b_header:
                 model = float(fmt8(model))           # what the .b file holds
             else:
                 model = float(np.float32(model))     # what the plan HDF holds
             self._held[kind][i] = model
-            self._vars[name].value[i] = model * f
+            self._vars[name].value[i] = model * b.si
 
     # ----------------------------------------------------------------- grids
     def _grid(self, grid: int) -> _Grid:

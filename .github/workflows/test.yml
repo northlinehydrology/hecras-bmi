@@ -3,7 +3,8 @@
 # hec-ras: HEC-RAS 7.0.1's Linux engine, taken out of HEC's "with Linux" installer
 #   (github.com/HydrologicEngineeringCenter/hec-downloads; scripts/extract_linux_engine.py) and kept in the Actions
 #   cache, run natively on Linux x86-64: the whole suite, with the tests that run HEC-RAS on the three small examples
-#   staged in tests/data/models (HEC's Bald Eagle 1D, MixedFlow and groundwater examples, preprocessed), and CSDMS's
+#   staged in tests/data/models (HEC's Bald Eagle 1D, MixedFlow and groundwater examples and the SI Nutrient probe,
+#   preprocessed), and CSDMS's
 #   BMI conformance tests (bmi-tester, every stage, with its unit checks; tools/bmi_conformance.py) on each. The 2D
 #   examples are too large to keep here (README, Tests).
 
@@ -60,4 +61,4 @@ jobs:
       - name: The suite, with the tests that run HEC-RAS
         run: uv run --no-sync pytest -q -rs
       - name: CSDMS's BMI conformance tests (bmi-tester), every stage, on each staged example
-        run: for m in baldeagle-1d mixed-stage groundwater; do uv run --no-sync python tools/bmi_conformance.py "$m"; done
+        run: for m in baldeagle-1d mixed-stage groundwater nutrient-si; do uv run --no-sync python tools/bmi_conformance.py "$m"; done

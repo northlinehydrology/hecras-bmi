@@ -232,3 +232,61 @@ def test_precipitation_hydrograph_plan(make_bmi):
     rain = m.get_value_ptr("cell_water__precipitation_depth_last_update")
     assert rain == pytest.approx(np.full(rain.size, want), rel=1e-4)
     assert (m.get_value_ptr("cell_water__infiltration_depth_last_update") <= rain + 1e-9).all()
+
+
+# ---------------------------------------------------------------- an SI plan (0.5.0: the .b## holds U.S. units)
+
+SI_IDS = ["River: Chester Creek  Reach: Upstream Reach  RS: 13.6",
+          "River: Chester Creek  Reach: Upstream Reach  RS: 13.18 to 12.75",
+          "River: Chester Creek  Reach: Upstream Reach  RS: 10.2 to 9.35",
+          "River: Chester Creek  Reach: Upstream Reach  RS: 5.95 to 5.10",
+          "River: Chester Creek  Reach: Upstream Reach  RS: 8.5 to 7.65"]
+
+
+def _results(m):
+    import h5py
+    with h5py.File(m._tmp, "r") as h:
+        ts = h["Results/Unsteady/Output/Output Blocks/Base Output/Unsteady Time Series"]
+        xs = {k: ts[f"Cross Sections/{k}"][-1].astype(float) for k in ("Flow Lateral", "Water Surface")}
+        gw = ts["Groundwater Interflow"]
+        sv = gw[next(iter(gw))]["Structure Variables"][-1].astype(float)
+    return xs, sv
+
+
+def test_si_plan_inputs_are_si(make_bmi):
+    """tools/si_units_probe.py's plan (HEC's Nutrient Example, SI, with a stage, a point lateral and a groundwater
+    interflow): every input reads and reaches HEC-RAS in SI, though the .b## holds cfs and feet."""
+    m = make_bmi("nutrient-si")
+    assert m.units.system == "SI Units"
+    assert m.object_ids(m.get_var_grid(QB)) == SI_IDS
+    # the plan's own series, as HEC-RAS takes them: 26.486 cfs, 35.31467 cfs, ..., 5351.05 ft
+    assert m.get_value_ptr(QB) == pytest.approx([0.75, 1.0, 1.0, -1.0, 0.5], rel=2e-5)
+    stage, gw = "boundary_water_surface__elevation", "groundwater_interflow_water_table__elevation"
+    assert m.get_value_ptr(stage)[0] == pytest.approx(1631.0, abs=2e-3)
+    # Ras.exe copied the plan's 1641 m groundwater stage into the .b## as 1641, which the engine reads as feet
+    assert m.get_value_ptr(gw)[0] == pytest.approx(1641 * 0.3048)
+    m.update()
+    xs, sv = _results(m)
+    ids = m.object_ids(m.get_var_grid(WS))
+    assert xs["Flow Lateral"][ids.index("Chester Creek/Upstream Reach/8.5")] == pytest.approx(0.5, rel=1e-5)
+    assert sv[1] == pytest.approx(1641 * 0.3048, abs=1e-3)         # Stage GW, as the engine took it
+    assert m.get_value_ptr(B_VOL + "_last_update")[4] == pytest.approx(0.5 * DAY, rel=1e-5)
+
+    m.set_value(QB, np.array([0.8, 2.0, 1.0, -0.5, 0.0429644]))
+    m.set_value(stage, np.array([1631.5]))
+    m.set_value(gw, np.array([1641.0]))
+    held = m.get_value_ptr(QB).copy()
+    assert held == pytest.approx([0.8, 2.0, 1.0, -0.5, 0.0429644], rel=1e-5)
+    # 0.0429644 m3 s-1 is 1.517273 cfs in the .b##: what HEC-RAS takes
+    assert held[4] / 0.028316846592 == pytest.approx(1.517273, abs=5e-7)
+    m.update()
+    xs, sv = _results(m)
+    k = {i: ids.index(f"Chester Creek/Upstream Reach/{i}") for i in ("13.18", "8.5")}
+    assert xs["Flow Lateral"][k["8.5"]] == pytest.approx(held[4], rel=1e-5)
+    assert m.get_value_ptr(B_VOL + "_last_update") == pytest.approx(held * DAY, rel=1e-12)
+    assert m.get_value_ptr(WS)[-1] == pytest.approx(m.get_value_ptr(stage)[0], abs=1e-4)
+    assert m.get_value_ptr(stage)[0] == pytest.approx(1631.5, abs=2e-3)
+    assert sv[1] == pytest.approx(1641.0, abs=1e-3)
+    # a water table above the river feeds it (HEC-RAS's sign: positive into the ground)
+    assert m.get_value_ptr("groundwater_interflow_water__volume_flow_rate")[0] < 0
+    assert m.get_value_ptr(Q)[0] == pytest.approx(held[0], rel=1e-4)

@@ -1,0 +1,113 @@
+HEC-RAS 7.0.1 June 2026
+       1       1       0       0
+       0       0
+       F
+       1
+Initial Conditions Flow Information
+       1        Initial Profile
+  26.486       1
+Flow and Seasonal Roughness Flag (plan)
+       F       F
+       2       0       0
+       1 5351.05       0
+       1       1       0       0
+       0       0
+       F
+Project Title, Plan Title and Plan ShortID
+Water Quality Example Project
+Unsteady Nutrient
+UnstNut                                                         
+Job Control Information
+  Computation Interval  = 1MIN
+  Warmup Interval       =  0 
+  Instantaneous Profile = 1HOUR
+  Hydrograph Interval   = 15MIN
+  Theta Simulation      =        1
+  Theta Warmup          =        1
+  Friction Slope Method =        2
+  Maximum Iterations    =       20
+  Max Iter WOImprovement=        0
+  Number Warmup Steps   =        0
+  Abort DZ Tolerance    =   328.08
+  DZ Tolerance          =    .0328
+  DZSA Tolerance        =     .164
+  DQ Tolerance          =  3.1E+38
+  Weir Flow Stability   =        2
+  Spillway Stability    =        1
+  Write Restart File    =        F       F
+  Echo Input TS         =        F
+  Echo Parameters       =        F
+  Echo Output TS        =        F
+  DSS Message Level     =        4
+  Write HDF5 File       =        T
+  Write DSS File        =        T
+WaterQualityExamp.dss
+Computational Time Window
+  Start Date/Time       = 20Aug2000 2400
+  End Date/Time         = 24Aug2000 2400
+Initial Conditions (use restart file?)
+       F
+Log File Information
+       F       0       0
+Computation Level Output
+       F-3.4E+38 3.4E+38       F       F       F       F       F       F       F       F       F   1HOUR
+Mixed Flow - Acceleration term reduction based on Froude number
+       F       4      .8       1
+Number of Gate Groups and Internal Boundaries with Gates
+       0       0       0       0
+Breach Data
+       0
+Hydrograph Data
+       2
+       F       F       T       F       F               F
+Upstream Flow Hydrograph - River: Chester Creek  Reach: Upstream Reach  RS: 13.6
+       5
+       0  26.486      24  26.486      48  26.486      72  26.486      96  26.486
+ 3.4E+38
+       F       T       F       F       F
+Downstream Stage Hydrograph - River: Chester Creek  Reach: Upstream Reach  RS: 0
+       5
+       0 5351.05      24 5351.05      48 5351.05      72 5351.05      96 5351.05
+Internal Observed Stage/Flow Boundaries
+       0
+Ground Water Interflows
+       1
+      13      14   9.843.3280833
+Ground Water Stage Time Series
+       5
+       0    1641      24    1641      48    1641      72    1641      96    1641
+Old River Diversions
+       F
+Lateral Inflows, Ungaged Lateral Inflows, Outlet TS, and Observed DSS
+       4       0       0       0
+       2       3       T       F                       F
+Uniform Lateral Inflow Time Series - River: Chester Creek  Reach: Upstream Reach  RS: 13.18 to 12.75
+       5
+       035.31467      2435.31467      4835.31467      7235.31467      9635.31467
+ 3.4E+38
+       6       7       T       F                       F
+Uniform Lateral Inflow Time Series - River: Chester Creek  Reach: Upstream Reach  RS: 10.2 to 9.35
+       5
+       035.31467      2435.31467      4835.31467      7235.31467      9635.31467
+ 3.4E+38
+      11      12       T       F                       F
+Uniform Lateral Inflow Time Series - River: Chester Creek  Reach: Upstream Reach  RS: 5.95 to 5.10
+       5
+       0-35.3146      24-35.3146      48-35.3146      72-35.3146      96-35.3146
+ 3.4E+38
+       8       0       F       F                       F
+Lateral Inflow Time Series - River: Chester Creek  Reach: Upstream Reach  RS: 8.5 to 7.65
+       5
+       017.65733      2417.65733      4817.65733      7217.65733      9617.65733
+ 3.4E+38
+Stage and Flow Boundary and Ungaged Areas
+       0       0
+Time Slicing Parameters
+       F
+HYDROGRAPH LOCATIONS
+ 4 
+       1      13      14      18
+Rules (number of rule sets, number of lookbacks, number of tables)
+       0       0       0
+Extra Commands
+       0
