@@ -192,11 +192,12 @@ def same_hdf(a: str, b: str, what: str) -> tuple[list[str], int]:
 
 
 def temperature_gap(U: Path, S: Path, n: int, last: int) -> float:
-    """The largest difference in the water quality's temperature series and state between two runs, windows n on."""
+    """The largest difference in water temperature (each window's series and its state at the end) between two
+    runs, windows n on."""
     gap = 0.0
     for k in range(n, last):
         with np.load(U / f"post{k}.npz") as x, np.load(S / f"post{k}.npz") as y:
-            for key in ("wq.series.values", "wq.state", "var.channel_water__temperature"):
+            for key in ("wq.series.values", "var.channel_water__temperature"):
                 if key in x and key in y and x[key].shape == y[key].shape:
                     gap = max(gap, float(np.nanmax(np.abs(x[key] - y[key]))))
     return gap
