@@ -1,0 +1,41 @@
+Plan: 'Example Project Steady Q with set WSE' (WaterQualityExamp.p01)
+Simulation started at: 12Dec2026 03:24:57 PM
+
+Writing Plan GIS Data...
+Completed Writing Plan GIS Data
+Writing Geometry...
+  Computing Bank Lines
+  Bank lines generated in 141 ms
+  Computing Edge Lines
+  Edge Lines generated in 43 ms
+  Computing XS Interpolation Surface
+  XS Interpolation Surface generated in 39 ms
+Completed Writing Geometry
+Writing Event Conditions ...
+Completed Writing Event Condition Data
+
+	
+Steady Flow Simulation HEC-RAS 7.0.1 June 2026
+ 
+
+Finished Steady Flow Simulation
+
+
+Performing Water Quality Simulation Version 6.x
+Results filename  (h5)     = C:\hecras-bmi-ras\ras_steady_p01-2d953edb\WaterQualityExamp.p01.hdf
+IC BC filename    (text)   = C:\hecras-bmi-ras\ras_steady_p01-2d953edb\WaterQualityExamp.bc01
+Messages filename (text)   = C:\hecras-bmi-ras\ras_steady_p01-2d953edb\WaterQualityExamp.wq_msg01
+Output filename   (binary) = C:\hecras-bmi-ras\ras_steady_p01-2d953edb\WaterQualityExamp.wq01
+Output filename   (hdf)    = C:\hecras-bmi-ras\ras_steady_p01-2d953edb\WaterQualityExamp.wq01.hdf                                                                                                                                                                                                                                                                                                                                                                                                                                                            
+********************************************************************************************************
+*  Fatal Error - Opening reading input file: C:\hecras-bmi-ras\ras_steady_p01-2d953edb\WaterQualityExamp.bc01
+Execution terminated
+********************************************************************************************************
+
+Computations Summary
+
+Computation Task	Time(hh:mm:ss)
+Completing Geometry, Flow and Plan	       2
+Steady Flow Computations	<1
+Water Quality Computations	<1
+Complete Process	       2

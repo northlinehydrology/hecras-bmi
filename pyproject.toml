@@ -42,6 +42,10 @@ bmi-tester = { git = "https://github.com/csdms/bmi-tester", rev = "e2d626acb1d79
 [tool.hatch.build.targets.wheel]
 packages = ["src/hecras_bmi"]
 
+# evidence/: proof of HEC-RAS behaviour kept in the repository (evidence/hec-ras-7.0.1), not shipped
+[tool.hatch.build.targets.sdist]
+exclude = ["evidence/"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 markers = ["slow: runs a 2D model for minutes (set HECRAS_BMI_SLOW=1)"]

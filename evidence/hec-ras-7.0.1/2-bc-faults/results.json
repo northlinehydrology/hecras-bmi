@@ -1,0 +1,323 @@
+{
+ "ras": {
+  "folder": "ras_steady_p01",
+  "ras_exit_line": [
+   "Ras.exe exit code 0"
+  ],
+  "bc": "WaterQualityExamp.bc01",
+  "bc_sha256": "1772b816cadaa0c48abb68fe2e8bdcd751ea8e2202fd0c749729f100087443ac",
+  "wq_msg": " \n Start simulation at :  0.000000000000000E+000\n End of simulation at:   4.00000000000000     \n Maximum time step:      3600.00000000000     \n \n Source Sink Frequency:           0\n Pathways Time Step:     0.000000000000000E+000\n",
+  "engine_lines": [
+   "*  Fatal Error - Opening reading input file: C:\\hecras-bmi-ras\\ras_steady_p01-2d953edb\\WaterQualityExamp.bc01",
+   "Execution terminated"
+  ],
+  "wrote": [
+   "WaterQualityExamp.O01",
+   "WaterQualityExamp.bc01",
+   "WaterQualityExamp.f01",
+   "WaterQualityExamp.g01",
+   "WaterQualityExamp.g01.hdf",
+   "WaterQualityExamp.p01",
+   "WaterQualityExamp.p01.hdf",
+   "WaterQualityExamp.prj",
+   "WaterQualityExamp.r01",
+   "WaterQualityExamp.w01",
+   "WaterQualityExamp.w01.hdf",
+   "WaterQualityExamp.wq_msg01",
+   "compute_messages.txt",
+   "ras_compute.log"
+  ]
+ },
+ "engine_p01": {
+  "as_written": {
+   "step_increment_added": false,
+   "kinetics_update_freq_fixed": false,
+   "bc_sha256": "1772b816cadaa0c48abb68fe2e8bdcd751ea8e2202fd0c749729f100087443ac",
+   "exit_code": 0,
+   "complete": false,
+   "console_tail": [
+    "Performing Water Quality Simulation Version 6.x",
+    "Results filename  (h5)     = C:\\hecras-bmi-wq\\as_written-1bedd8f1\\WaterQualityExamp.p01.hdf",
+    "IC BC filename    (text)   = C:\\hecras-bmi-wq\\as_written-1bedd8f1\\WaterQualityExamp.bc01",
+    "Messages filename (text)   = C:\\hecras-bmi-wq\\as_written-1bedd8f1\\WaterQualityExamp.wq_msg01",
+    "Output filename   (binary) = C:\\hecras-bmi-wq\\as_written-1bedd8f1\\WaterQualityExamp.wq01",
+    "Output filename   (hdf)    = C:\\hecras-bmi-wq\\as_written-1bedd8f1\\WaterQualityExamp.wq01.hdf                                                                                                                                                                                                                                                                                                                                                                                                                                                                 ",
+    "********************************************************************************************************",
+    "*  Fatal Error - Opening reading input file: C:\\hecras-bmi-wq\\as_written-1bedd8f1\\WaterQualityExamp.bc01",
+    "********************************************************************************************************",
+    "Execution terminated",
+    "RasWaterQuality.exe exit code 0"
+   ],
+   "wq_msg_tail": [
+    " Start simulation at :  0.000000000000000E+000",
+    " End of simulation at:   4.00000000000000     ",
+    " Maximum time step:      3600.00000000000     ",
+    " Source Sink Frequency:           0",
+    " Pathways Time Step:     0.000000000000000E+000"
+   ],
+   "wrote": [
+    "WaterQualityExamp.bc01",
+    "WaterQualityExamp.p01.hdf",
+    "WaterQualityExamp.wq_msg01",
+    "engine_console.log"
+   ]
+  },
+  "step_increment_only": {
+   "step_increment_added": true,
+   "kinetics_update_freq_fixed": false,
+   "bc_sha256": "46c54f8ee02c4737f3d9c941ca6b0c7ad6fde1df46dc781c9300cd5f43a3dcc7",
+   "exit_code": 164,
+   "complete": false,
+   "console_tail": [
+    "Messages filename (text)   = C:\\hecras-bmi-wq\\step_increment_only-38884874\\WaterQualityExamp.wq_msg01",
+    "Output filename   (binary) = C:\\hecras-bmi-wq\\step_increment_only-38884874\\WaterQualityExamp.wq01",
+    "Output filename   (hdf)    = C:\\hecras-bmi-wq\\step_increment_only-38884874\\WaterQualityExamp.wq01.hdf                                                                                                                                                                                                                                                                                                                                                                                                                                                        ",
+    "opening output file: C:\\hecras-bmi-wq\\step_increment_only-38884874\\WaterQualityExamp.wq01.hdf",
+    "forrtl: severe (164): Program Exception - integer divide by zero",
+    "Image              PC                Routine            Line        Source             ",
+    "RasWaterQuality.e  00007FF678404B1A  Unknown               Unknown  Unknown",
+    "RasWaterQuality.e  00007FF67840C2AD  Unknown               Unknown  Unknown",
+    "RasWaterQuality.e  00007FF67844B4BB  Unknown               Unknown  Unknown",
+    "RasWaterQuality.e  00007FF67868B750  Unknown               Unknown  Unknown",
+    "KERNEL32.DLL       00007FFBD69B36CC  Unknown               Unknown  Unknown",
+    "RasWaterQuality.exe exit code 164"
+   ],
+   "wq_msg_tail": [
+    " Read lateral boundary condition upstream RS:13.18    downstream RS:12.75   ",
+    " Read lateral boundary condition upstream RS:10.2     downstream RS:9.35    ",
+    " Read lateral boundary condition upstream RS:5.95     downstream RS:5.10    ",
+    " End of reading lateral boundary conditions",
+    "                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      About to read met datasets",
+    "                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   Finished reading met datasets",
+    "                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         About to read cell met dataset indicies",
+    "                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      Finished reading cell met dataset indicies"
+   ],
+   "wrote": [
+    "WaterQualityExamp.bc01",
+    "WaterQualityExamp.p01.hdf",
+    "WaterQualityExamp.wq01",
+    "WaterQualityExamp.wq01.hdf",
+    "WaterQualityExamp.wq_msg01",
+    "engine_console.log"
+   ]
+  },
+  "kinetics_only": {
+   "step_increment_added": false,
+   "kinetics_update_freq_fixed": true,
+   "bc_sha256": "8a5afd766189709b9b5c4522d706ebd706fb9999817518eb5fb620644ebeeee1",
+   "exit_code": 0,
+   "complete": false,
+   "console_tail": [
+    "Performing Water Quality Simulation Version 6.x",
+    "Results filename  (h5)     = C:\\hecras-bmi-wq\\kinetics_only-f73d654b\\WaterQualityExamp.p01.hdf",
+    "IC BC filename    (text)   = C:\\hecras-bmi-wq\\kinetics_only-f73d654b\\WaterQualityExamp.bc01",
+    "Messages filename (text)   = C:\\hecras-bmi-wq\\kinetics_only-f73d654b\\WaterQualityExamp.wq_msg01",
+    "Output filename   (binary) = C:\\hecras-bmi-wq\\kinetics_only-f73d654b\\WaterQualityExamp.wq01",
+    "Output filename   (hdf)    = C:\\hecras-bmi-wq\\kinetics_only-f73d654b\\WaterQualityExamp.wq01.hdf                                                                                                                                                                                                                                                                                                                                                                                                                                                              ",
+    "********************************************************************************************************",
+    "*  Fatal Error - Opening reading input file: C:\\hecras-bmi-wq\\kinetics_only-f73d654b\\WaterQualityExamp.bc01",
+    "********************************************************************************************************",
+    "Execution terminated",
+    "RasWaterQuality.exe exit code 0"
+   ],
+   "wq_msg_tail": [
+    " Start simulation at :  0.000000000000000E+000",
+    " End of simulation at:   4.00000000000000     ",
+    " Maximum time step:      3600.00000000000     ",
+    " Source Sink Frequency:           1",
+    " Pathways Time Step:     0.000000000000000E+000"
+   ],
+   "wrote": [
+    "WaterQualityExamp.bc01",
+    "WaterQualityExamp.p01.hdf",
+    "WaterQualityExamp.wq_msg01",
+    "engine_console.log"
+   ]
+  },
+  "both": {
+   "step_increment_added": true,
+   "kinetics_update_freq_fixed": true,
+   "bc_sha256": "4e94e42fa137f42cd226f3ddd23261b38fc1c1533b215f8def2fb519add08746",
+   "exit_code": 0,
+   "complete": true,
+   "console_tail": [
+    "Progress=    0.982740",
+    "Progress=    0.985053",
+    "Progress=    0.987365",
+    "Progress=    0.989677",
+    "Progress=    0.991990",
+    "Progress=    0.994302",
+    "Progress=    0.996614",
+    "Progress=    0.998926",
+    "Progress=    1.001239",
+    "SimTime=         96.0000|AbsDate=25AUG2000|AbsTime=00:00:00|dt=  799.14 sec",
+    "Water Quality Simulation Complete",
+    "RasWaterQuality.exe exit code 0"
+   ],
+   "wq_msg_tail": [
+    " Read lateral boundary condition upstream RS:5.95     downstream RS:5.10    ",
+    " End of reading lateral boundary conditions",
+    "                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      About to read met datasets",
+    "                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   Finished reading met datasets",
+    "                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         About to read cell met dataset indicies",
+    "                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      Finished reading cell met dataset indicies",
+    "Maximum Time Step =    13.32 min",
+    "Minimum Time Step =    13.32 min"
+   ],
+   "wrote": [
+    "WaterQualityExamp.bc01",
+    "WaterQualityExamp.p01.hdf",
+    "WaterQualityExamp.wq01",
+    "WaterQualityExamp.wq01.hdf",
+    "WaterQualityExamp.wq_msg01",
+    "engine_console.log"
+   ]
+  }
+ },
+ "engine_p02": {
+  "as_written": {
+   "step_increment_added": false,
+   "kinetics_update_freq_fixed": false,
+   "bc_sha256": "f234e07e0279f5b627d94f46dd0a1bf02cf066ca8b0d6a382f96d20687e14a7a",
+   "exit_code": 0,
+   "complete": false,
+   "console_tail": [
+    "Performing Water Quality Simulation Version 6.x",
+    "Results filename  (h5)     = C:\\hecras-bmi-wq\\as_written-c4e11c47\\WaterQualityExamp.p02.hdf",
+    "IC BC filename    (text)   = C:\\hecras-bmi-wq\\as_written-c4e11c47\\WaterQualityExamp.bc02",
+    "Messages filename (text)   = C:\\hecras-bmi-wq\\as_written-c4e11c47\\WaterQualityExamp.wq_msg02",
+    "Output filename   (binary) = C:\\hecras-bmi-wq\\as_written-c4e11c47\\WaterQualityExamp.wq02",
+    "Output filename   (hdf)    = C:\\hecras-bmi-wq\\as_written-c4e11c47\\WaterQualityExamp.wq02.hdf                                                                                                                                                                                                                                                                                                                                                                                                                                                                 ",
+    "********************************************************************************************************",
+    "*  Fatal Error - Opening reading input file: C:\\hecras-bmi-wq\\as_written-c4e11c47\\WaterQualityExamp.bc02",
+    "********************************************************************************************************",
+    "Execution terminated",
+    "RasWaterQuality.exe exit code 0"
+   ],
+   "wq_msg_tail": [
+    " Start simulation at :  0.000000000000000E+000",
+    " End of simulation at:   4.00000000000000     ",
+    " Maximum time step:      3600.00000000000     ",
+    " Source Sink Frequency:           0",
+    " Pathways Time Step:     0.000000000000000E+000"
+   ],
+   "wrote": [
+    "WaterQualityExamp.bc02",
+    "WaterQualityExamp.p02.hdf",
+    "WaterQualityExamp.wq_msg02",
+    "engine_console.log"
+   ]
+  },
+  "step_increment_only": {
+   "step_increment_added": true,
+   "kinetics_update_freq_fixed": false,
+   "bc_sha256": "d1f57660f9740b18d3299fe035b656c17345c906da0bd6baa5cb9a185bf9fb79",
+   "exit_code": 164,
+   "complete": false,
+   "console_tail": [
+    "opening output file: C:\\hecras-bmi-wq\\step_increment_only-e93029b4\\WaterQualityExamp.wq02.hdf",
+    "Cell#   2  Hydraulic Flow=      0.8345   Inflow=      1.0000  Outflow=      0.0000",
+    "Cell#   6  Hydraulic Flow=      0.8345   Inflow=      1.0000  Outflow=      0.0000",
+    "Cell#  11  Hydraulic Flow=     -0.8345   Inflow=      0.0000  Outflow=      1.0000",
+    "forrtl: severe (164): Program Exception - integer divide by zero",
+    "Image              PC                Routine            Line        Source             ",
+    "RasWaterQuality.e  00007FF678404B1A  Unknown               Unknown  Unknown",
+    "RasWaterQuality.e  00007FF67840C2AD  Unknown               Unknown  Unknown",
+    "RasWaterQuality.e  00007FF67844B4BB  Unknown               Unknown  Unknown",
+    "RasWaterQuality.e  00007FF67868B750  Unknown               Unknown  Unknown",
+    "KERNEL32.DLL       00007FFBD69B36CC  Unknown               Unknown  Unknown",
+    "RasWaterQuality.exe exit code 164"
+   ],
+   "wq_msg_tail": [
+    " Read lateral boundary condition upstream RS:13.18    downstream RS:12.75   ",
+    " Read lateral boundary condition upstream RS:10.2     downstream RS:9.35    ",
+    " Read lateral boundary condition upstream RS:5.95     downstream RS:5.10    ",
+    " End of reading lateral boundary conditions",
+    "                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      About to read met datasets",
+    "                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   Finished reading met datasets",
+    "                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         About to read cell met dataset indicies",
+    "                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      Finished reading cell met dataset indicies"
+   ],
+   "wrote": [
+    "WaterQualityExamp.bc02",
+    "WaterQualityExamp.p02.hdf",
+    "WaterQualityExamp.wq02",
+    "WaterQualityExamp.wq02.hdf",
+    "WaterQualityExamp.wq_msg02",
+    "engine_console.log"
+   ]
+  },
+  "kinetics_only": {
+   "step_increment_added": false,
+   "kinetics_update_freq_fixed": true,
+   "bc_sha256": "8866abdc8d74875e38ab6bbd1c0ca2012b0c1f6e8d82c6c6fd3cb58fc366655d",
+   "exit_code": 0,
+   "complete": false,
+   "console_tail": [
+    "Performing Water Quality Simulation Version 6.x",
+    "Results filename  (h5)     = C:\\hecras-bmi-wq\\kinetics_only-25597c02\\WaterQualityExamp.p02.hdf",
+    "IC BC filename    (text)   = C:\\hecras-bmi-wq\\kinetics_only-25597c02\\WaterQualityExamp.bc02",
+    "Messages filename (text)   = C:\\hecras-bmi-wq\\kinetics_only-25597c02\\WaterQualityExamp.wq_msg02",
+    "Output filename   (binary) = C:\\hecras-bmi-wq\\kinetics_only-25597c02\\WaterQualityExamp.wq02",
+    "Output filename   (hdf)    = C:\\hecras-bmi-wq\\kinetics_only-25597c02\\WaterQualityExamp.wq02.hdf                                                                                                                                                                                                                                                                                                                                                                                                                                                              ",
+    "********************************************************************************************************",
+    "*  Fatal Error - Opening reading input file: C:\\hecras-bmi-wq\\kinetics_only-25597c02\\WaterQualityExamp.bc02",
+    "********************************************************************************************************",
+    "Execution terminated",
+    "RasWaterQuality.exe exit code 0"
+   ],
+   "wq_msg_tail": [
+    " Start simulation at :  0.000000000000000E+000",
+    " End of simulation at:   4.00000000000000     ",
+    " Maximum time step:      3600.00000000000     ",
+    " Source Sink Frequency:           1",
+    " Pathways Time Step:     0.000000000000000E+000"
+   ],
+   "wrote": [
+    "WaterQualityExamp.bc02",
+    "WaterQualityExamp.p02.hdf",
+    "WaterQualityExamp.wq_msg02",
+    "engine_console.log"
+   ]
+  },
+  "both": {
+   "step_increment_added": true,
+   "kinetics_update_freq_fixed": true,
+   "bc_sha256": "da09aa724bcf055e8bd83cbcec8a72ecff16c7e4952f88fa56735aa0bda9eb6b",
+   "exit_code": 0,
+   "complete": true,
+   "console_tail": [
+    "Progress=    0.938765",
+    "Progress=    0.947377",
+    "Progress=    0.955987",
+    "Progress=    0.964596",
+    "Progress=    0.973206",
+    "Progress=    0.981817",
+    "Progress=    0.990428",
+    "Progress=    0.999039",
+    "Progress=    1.007650",
+    "SimTime=         96.0000|AbsDate=25AUG2000|AbsTime=00:00:00|dt= 2976.01 sec",
+    "Water Quality Simulation Complete",
+    "RasWaterQuality.exe exit code 0"
+   ],
+   "wq_msg_tail": [
+    " End of reading lateral boundary conditions",
+    "                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      About to read met datasets",
+    "                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   Finished reading met datasets",
+    "                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         About to read cell met dataset indicies",
+    "                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      Finished reading cell met dataset indicies",
+    "Maximum Time Step =    50.07 min",
+    "Minimum Time Step =    49.54 min",
+    " Closing HDF5 groups, datasets, and hydrodynamics file"
+   ],
+   "wrote": [
+    "WaterQualityExamp.bc02",
+    "WaterQualityExamp.p02.hdf",
+    "WaterQualityExamp.wq02",
+    "WaterQualityExamp.wq02.hdf",
+    "WaterQualityExamp.wq_msg02",
+    "engine_console.log"
+   ]
+  }
+ }
+}

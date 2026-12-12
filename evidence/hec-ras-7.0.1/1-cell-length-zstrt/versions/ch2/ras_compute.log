@@ -1,0 +1,8 @@
+plan 02 start  8:38:06.89
+Current executing assembly Folder: C:\Program Files (x86)\HEC\HEC-RAS\7.0.1
+Server: C:\Program Files (x86)\HEC\HEC-RAS\7.0.1\PipeServer.exe
+Starting async client on 'a3a8bee4-4c25-44df-a50e-44cc31dcddb9'
+Client connected.
+plan 02 Ras.exe exit 0  8:38:14.75
+
+exit 0 after 8 s

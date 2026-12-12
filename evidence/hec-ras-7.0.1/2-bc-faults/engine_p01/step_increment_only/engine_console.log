@@ -1,0 +1,15 @@
+Performing Water Quality Simulation Version 6.x
+Results filename  (h5)     = C:\hecras-bmi-wq\step_increment_only-38884874\WaterQualityExamp.p01.hdf
+IC BC filename    (text)   = C:\hecras-bmi-wq\step_increment_only-38884874\WaterQualityExamp.bc01
+Messages filename (text)   = C:\hecras-bmi-wq\step_increment_only-38884874\WaterQualityExamp.wq_msg01
+Output filename   (binary) = C:\hecras-bmi-wq\step_increment_only-38884874\WaterQualityExamp.wq01
+Output filename   (hdf)    = C:\hecras-bmi-wq\step_increment_only-38884874\WaterQualityExamp.wq01.hdf                                                                                                                                                                                                                                                                                                                                                                                                                                                        
+opening output file: C:\hecras-bmi-wq\step_increment_only-38884874\WaterQualityExamp.wq01.hdf
+forrtl: severe (164): Program Exception - integer divide by zero
+Image              PC                Routine            Line        Source             
+RasWaterQuality.e  00007FF678404B1A  Unknown               Unknown  Unknown
+RasWaterQuality.e  00007FF67840C2AD  Unknown               Unknown  Unknown
+RasWaterQuality.e  00007FF67844B4BB  Unknown               Unknown  Unknown
+RasWaterQuality.e  00007FF67868B750  Unknown               Unknown  Unknown
+KERNEL32.DLL       00007FFBD69B36CC  Unknown               Unknown  Unknown
+RasWaterQuality.exe exit code 164

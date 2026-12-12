@@ -1,0 +1,7 @@
+version,label,zstrt_first_m,channel_length_first_m,engine_length_first_m,surface_area_over_width_first_m,depth_first_m,water_in_cells_day2_m3,last_cell_end_C,last_cell_end_channel_C
+base,as HEC's example,1676.15,420.0,1676.15,1676.13,0.211,140044,17.9,14.84
+ch2,channel lengths doubled,1676.15,840.0,1676.15,1676.13,0.264,171346,17.82,17.89
+lr2,overbank lengths doubled,1676.15,420.0,1676.15,1676.13,0.211,140055,17.9,14.84
+x3,all lengths tripled,1676.15,1260.0,1676.15,1676.13,0.305,193945,17.92,19.72
+dz-1500,"every elevation 1,500 m lower",176.15,420.0,176.15,176.15,0.211,12967,13.49,14.84
+dz+2000,"every elevation 2,000 m higher",3676.15,420.0,3676.15,3676.11,0.211,309435,20.04,14.84

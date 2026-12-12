@@ -1,0 +1,251 @@
+Geom Title=Rectangular Channel - Simple Config
+Program Version=4.00
+Viewing Rectangle= 0 , 1 , 1 , 0 
+
+River Reach=Chester Creek   ,Upstream Reach  
+Reach XY= 2 
+0.125954198473280.938931297709920.183206106870230.26526717557252
+Rch Text X Y=0.1402672,0.7705153
+Reverse River Text= 0 
+
+Type RM Length L Ch R = 1 ,13.6    ,420,420,420
+BEGIN DESCRIPTION:
+upstream xs for WQ cell 1 (upstream boundary)
+END DESCRIPTION:
+Node Last Edited Time=Apr/15/2008 08:11:38
+#Sta/Elev= 4 
+       0     180       0     176    12.5     176    12.5     180
+#Mann= 3 , 0 , 0 
+       0     .08       0       0     .08       0    12.5     .08       0
+Bank Sta=0,12.5
+XS Rating Curve= 0 ,0
+Exp/Cntr=0.3,0.1
+
+Type RM Length L Ch R = 1 ,13.18   ,430,430,430
+BEGIN DESCRIPTION:
+upstream xs for WQ cell 2
+END DESCRIPTION:
+Node Last Edited Time=Apr/15/2008 08:11:38
+#Sta/Elev= 4 
+       0   178.3       0   174.3    12.5   174.3    12.5   178.3
+#Mann= 3 , 0 , 0 
+       0     .08       0       0     .08       0    12.5     .08       0
+Bank Sta=0,12.5
+XS Rating Curve= 0 ,0
+Exp/Cntr=0.3,0.1
+
+Type RM Length L Ch R = 1 ,12.75   ,850,850,850
+BEGIN DESCRIPTION:
+upstream xs for WQ cell 3
+END DESCRIPTION:
+Node Last Edited Time=Apr/15/2008 08:11:38
+#Sta/Elev= 4 
+       0   176.6       0   172.6    12.5   172.6    12.5   176.6
+#Mann= 3 , 0 , 0 
+       0     .08       0       0     .08       0    12.5     .08       0
+Bank Sta=0,12.5
+XS Rating Curve= 0 ,0
+Exp/Cntr=0.3,0.1
+
+Type RM Length L Ch R = 1 ,11.90   ,850,850,850
+BEGIN DESCRIPTION:
+upstream xs for WQ cell 4
+END DESCRIPTION:
+Node Last Edited Time=Apr/15/2008 08:11:38
+#Sta/Elev= 4 
+       0   173.2       0   169.2    12.5   169.2    12.5   173.2
+#Mann= 3 , 0 , 0 
+       0     .08       0       0     .08       0    12.5     .08       0
+Bank Sta=0,12.5
+XS Rating Curve= 0 ,0
+Exp/Cntr=0.3,0.1
+
+Type RM Length L Ch R = 1 ,11.05   ,850,850,850
+BEGIN DESCRIPTION:
+upstream xs for WQ cell 5
+END DESCRIPTION:
+Node Last Edited Time=Apr/15/2008 08:11:38
+#Sta/Elev= 4 
+       0   169.8       0   165.8    12.5   165.8    12.5   169.8
+#Mann= 3 , 0 , 0 
+       0     .08       0       0     .08       0    12.5     .08       0
+Bank Sta=0,12.5
+XS Rating Curve= 0 ,0
+Exp/Cntr=0.3,0.1
+
+Type RM Length L Ch R = 1 ,10.2    ,850,850,850
+BEGIN DESCRIPTION:
+upstream xs for WQ cell 6
+END DESCRIPTION:
+Node Last Edited Time=Apr/15/2008 08:11:38
+#Sta/Elev= 4 
+       0   166.4       0   162.4    12.5   162.4    12.5   166.4
+#Mann= 3 , 0 , 0 
+       0     .08       0       0     .08       0    12.5     .08       0
+Bank Sta=0,12.5
+XS Rating Curve= 0 ,0
+Exp/Cntr=0.3,0.1
+
+Type RM Length L Ch R = 1 ,9.35    ,850,850,850
+BEGIN DESCRIPTION:
+upstream xs for WQ cell 7
+END DESCRIPTION:
+Node Last Edited Time=Apr/15/2008 08:11:38
+#Sta/Elev= 4 
+       0 163.425       0 159.425    12.5 159.425    12.5 163.425
+#Mann= 3 , 0 , 0 
+       0     .08       0       0     .08       0    12.5     .08       0
+Bank Sta=0,12.5
+XS Rating Curve= 0 ,0
+Exp/Cntr=0.3,0.1
+
+Type RM Length L Ch R = 1 ,8.5     ,850,850,850
+BEGIN DESCRIPTION:
+upstream xs for WQ cell 8
+END DESCRIPTION:
+Node Last Edited Time=Apr/15/2008 08:11:38
+#Sta/Elev= 4 
+       0     170       0  156.45    12.5  156.45    12.5     170
+#Mann= 3 , 0 , 0 
+       0     .08       0       0     .08       0    12.5     .08       0
+Bank Sta=0,12.5
+XS Rating Curve= 0 ,0
+Exp/Cntr=0.3,0.1
+
+Type RM Length L Ch R = 1 ,7.65    ,850,850,850
+BEGIN DESCRIPTION:
+upstream xs for WQ cell 9
+END DESCRIPTION:
+Node Last Edited Time=Apr/15/2008 08:11:38
+#Sta/Elev= 4 
+       0 157.475       0 153.475    12.5 153.475    12.5 157.475
+#Mann= 3 , 0 , 0 
+       0     .08       0       0     .08       0    12.5     .08       0
+Bank Sta=0,12.5
+XS Rating Curve= 0 ,0
+Exp/Cntr=0.3,0.1
+
+Type RM Length L Ch R = 1 ,6.8     ,850,850,850
+BEGIN DESCRIPTION:
+upstream xs for WQ cell 10
+END DESCRIPTION:
+Node Last Edited Time=Apr/15/2008 08:11:38
+#Sta/Elev= 4 
+       0   154.5       0   150.5    12.5   150.5    12.5   154.5
+#Mann= 3 , 0 , 0 
+       0     .08       0       0     .08       0    12.5     .08       0
+Bank Sta=0,12.5
+XS Rating Curve= 0 ,0
+Exp/Cntr=0.3,0.1
+
+Type RM Length L Ch R = 1 ,5.95    ,850,850,850
+BEGIN DESCRIPTION:
+upstream xs for WQ cell 11
+END DESCRIPTION:
+Node Last Edited Time=Apr/15/2008 08:11:38
+#Sta/Elev= 4 
+       0 151.525       0 147.525    12.5 147.525    12.5 151.525
+#Mann= 3 , 0 , 0 
+       0     .07       0       0     .07       0    12.5     .07       0
+Bank Sta=0,12.5
+XS Rating Curve= 0 ,0
+Exp/Cntr=0.3,0.1
+
+Type RM Length L Ch R = 1 ,5.10    ,850,850,850
+BEGIN DESCRIPTION:
+upstream xs for WQ cell 12
+END DESCRIPTION:
+Node Last Edited Time=Apr/15/2008 08:11:38
+#Sta/Elev= 4 
+       0 148.975       0 144.975    12.5 144.975    12.5 148.975
+#Mann= 3 , 0 , 0 
+       0     .07       0       0     .07       0    12.5     .07       0
+Bank Sta=0,12.5
+XS Rating Curve= 0 ,0
+Exp/Cntr=0.3,0.1
+
+Type RM Length L Ch R = 1 ,4.25    ,850,850,850
+BEGIN DESCRIPTION:
+upstream xs for WQ cell 13
+END DESCRIPTION:
+Node Last Edited Time=Apr/15/2008 08:11:38
+#Sta/Elev= 4 
+       0 146.425       0 142.425    12.5 142.425    12.5 146.425
+#Mann= 3 , 0 , 0 
+       0     .07       0       0     .07       0    12.5     .07       0
+Bank Sta=0,12.5
+XS Rating Curve= 0 ,0
+Exp/Cntr=0.3,0.1
+
+Type RM Length L Ch R = 1 ,3.4     ,850,850,850
+BEGIN DESCRIPTION:
+upstream xs for WQ cell 14
+END DESCRIPTION:
+Node Last Edited Time=Apr/15/2008 08:11:38
+#Sta/Elev= 4 
+       0 143.875       0 139.875    12.5 139.875    12.5 143.875
+#Mann= 3 , 0 , 0 
+       0     .07       0       0     .07       0    12.5     .07       0
+Bank Sta=0,12.5
+XS Rating Curve= 0 ,0
+Exp/Cntr=0.3,0.1
+
+Type RM Length L Ch R = 1 ,2.55    ,850,850,850
+BEGIN DESCRIPTION:
+upstream xs for WQ cell 15
+END DESCRIPTION:
+Node Last Edited Time=Apr/15/2008 08:11:38
+#Sta/Elev= 4 
+       0 140.325       0 137.325    12.5 137.325    12.5 140.325
+#Mann= 3 , 0 , 0 
+       0     .07       0       0     .07       0    12.5     .07       0
+Bank Sta=0,12.5
+XS Rating Curve= 0 ,0
+Exp/Cntr=0.3,0.1
+
+Type RM Length L Ch R = 1 ,1.7     ,850,850,850
+BEGIN DESCRIPTION:
+upstream xs for WQ cell 16
+END DESCRIPTION:
+Node Last Edited Time=Apr/15/2008 08:11:38
+#Sta/Elev= 4 
+       0 138.775       0 134.775    12.5 134.775    12.5 138.775
+#Mann= 3 , 0 , 0 
+       0     .07       0       0     .07       0    12.5     .07       0
+Bank Sta=0,12.5
+XS Rating Curve= 0 ,0
+Exp/Cntr=0.3,0.1
+
+Type RM Length L Ch R = 1 ,0.85    ,850,850,850
+BEGIN DESCRIPTION:
+upstream xs for WQ cell 17
+END DESCRIPTION:
+Node Last Edited Time=Apr/15/2008 08:11:38
+#Sta/Elev= 4 
+       0 136.225       0 132.225    12.5 132.225    12.5 136.225
+#Mann= 3 , 0 , 0 
+       0     .07       0       0     .07       0    12.5     .07       0
+Bank Sta=0,12.5
+XS Rating Curve= 0 ,0
+Exp/Cntr=0.3,0.1
+
+Type RM Length L Ch R = 1 ,0       ,20,20,20
+BEGIN DESCRIPTION:
+downstream xs for water quality cell 17 (downstream boundary)
+END DESCRIPTION:
+Node Last Edited Time=Apr/15/2008 08:11:38
+#Sta/Elev= 4 
+       0 133.675       0 129.675    12.5 129.675    12.5 133.675
+#Mann= 3 , 0 , 0 
+       0     .07       0       0     .07       0    12.5     .07       0
+Bank Sta=0,12.5
+XS Rating Curve= 0 ,0
+Exp/Cntr=0.3,0.1
+
+Chan Stop Cuts=-1 
+
+
+
+Use User Specified Reach Order=0
+GIS Ratio Cuts To Invert=-1
+GIS Limit At Bridges=0
