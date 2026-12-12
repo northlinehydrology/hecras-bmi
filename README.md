@@ -196,7 +196,11 @@ this way ran bit-identical to the one the study staged by hand (`docs/staging.md
   interflows are the groundwater stage series HEC-RAS computes the exchange from; rain is each 2D cell's. Setting one
   replaces its series with that value, constant over each following update, until set again. HEC-RAS takes the
   value as written in its files (eight characters in the `.b##`, single precision in the plan HDF), and reading the
-  input back gives that value, so the water booked is the water RAS took. Gates are named by their structure
+  input back gives that value, so the water booked is the water RAS took. The `.b##` holds U.S. customary units
+  (cfs, feet) in an SI plan too, and the wrapper converts at the file, so inputs and outputs are SI in either
+  (`docs/hecras-notes.md`, "Units in the `.b##`"; hecras-bmi 0.4.0 and earlier were 35.3147 times off for flows in
+  an SI plan). With `[water_quality]`, a flow set on a lateral inflow is written into the `.bc##` too, which the
+  water quality engine takes the lateral's water from (`docs/water-quality.md`). Gates are named by their structure
   (`Inline Structures/Bald Eagle Loc Hav 81500/Gate #1`), interflows by HEC-RAS (`River: Fall River  Reach: Upper
   Reach  RS: 10.3 to 9.9`, `SA: Upper Pond`) and placed midway along their reach or at the storage area.
 - **Rain.** Setting rain rewrites the plan's precipitation raster as one value per 2D cell, keeping every other
@@ -217,7 +221,10 @@ this way ran bit-identical to the one the study staged by hand (`docs/staging.md
   with an unbroken run by bit-identity, not by closeness.
 - Not settable yet: rating curves and normal depth, rules, internal stage and flow boundaries, gridded
   evapotranspiration and wind, and rain on plans without gridded rain. Untested: 2D boundary-line stage
-  hydrographs, SI-unit models, HEC-RAS 6.x engines, Windows.
+  hydrographs, SI-unit 2D models, HEC-RAS 6.x engines, Windows.
+- In an SI plan, Ras.exe 7.0.1 copies a groundwater stage into the `.b##` without converting it, and the engine
+  reads it as feet: the plan's own groundwater stages reach HEC-RAS 0.3048 times as large, and the input reads them
+  so. A groundwater stage set through the BMI reaches HEC-RAS as set.
 - Structure flows are rates at the window's end. HEC-RAS keeps no cumulative volume for structures, so none is
   offered; groundwater interflow volumes are the flow integrated at the plan's output interval, not at each
   computation step.
@@ -238,12 +245,14 @@ uv run python tools/bmi_conformance.py baldeagle-1d    # CSDMS's BMI tests (or a
 
 Tests that run HEC-RAS need the engine (`HECRAS_ENGINE`, default `work/engines/7.0.1`) and HEC's example models
 staged by `tools/stage_model.py` into `HECRAS_BMI_MODELS` (default `work/models`); without them they are skipped.
-The staged names and plans are listed in `tools/stage_model.py`. The engine isn't in this repository. Three small
-examples are, staged and preprocessed, in `tests/data/models` (7.4 MB: `baldeagle-1d`, `mixed-stage`,
-`groundwater`); the 2D ones are too large to keep here.
+The staged names and plans are listed in `tools/stage_model.py`. The engine isn't in this repository. Four small
+examples are, staged and preprocessed, in `tests/data/models` (8.4 MB: `baldeagle-1d`, `mixed-stage`,
+`groundwater`, and `nutrient-si`, an SI plan with every 1D boundary kind but gates, from `tools/si_units_probe.py`);
+the 2D ones are too large to keep here. `scripts/saline_lateral_test.py` runs the Saline-Raisin study's dewatering
+set through the BMI against the study's own plan with it (the study's staged plans, the VM).
 
 CI runs the tests that need no HEC-RAS on Linux, macOS and Windows, and on Linux, with HEC-RAS 7.0.1's Linux engine
-taken out of HEC's installer (`scripts/extract_linux_engine.py`), the whole suite on the three small examples and
+taken out of HEC's installer (`scripts/extract_linux_engine.py`), the whole suite on the four small examples and
 CSDMS's BMI conformance tests (bmi-tester, every stage, with its unit checks) on each, on every push and each night.
 HEC's six staged examples, the 2D ones included, pass every stage of the conformance tests locally (Dec 10, 2026,
 bmi-tester at CSDMS's main e2d626a). FEMA's Brushy Creek model wasn't run: its staged plan has no geometry tables,
@@ -257,7 +266,8 @@ so each of the tests' initializes preprocesses its geometry, over an hour each u
   (HEC-RAS's Windows programs, natively or in a Parallels VM), `geometry.py` (grids), `units.py`.
 - `tools/`: staging a model (`stage_model.py`; `graft_geometry.py` for a model whose terrain isn't at hand),
   taking one model's files out of a remote zip (`fetch_zip_members.py`), the conformance tests, the water quality
-  test models (`nutrient_unsteady.py`, `bald_eagle_temperature.py`).
+  test models (`nutrient_unsteady.py`, `bald_eagle_temperature.py`), and the `.b##` and `.bc##` units probe
+  (`si_units_probe.py`).
 - `scripts/`: the restart tests (`linked_test.py` runs any staged model unbroken and daily through the BMI and
   compares every result series; `rain_probe.py` measures which interval of a rain series each step takes;
   `nudge_rain.py` runs a plan with its rain nudged by a rounding step), `read_source.py` (which file the engine reads each boundary from) and the Linux

@@ -1,6 +1,6 @@
 # Water quality (water temperature)
 
-Status, Dec 11, 2026: in the BMI, tested on one model (below). What is marked **found** was read from HEC-RAS 7.0.1's
+Status, Dec 12, 2026: in the BMI, tested on HEC's Nutrient Example and the Saline-Raisin study's reach (below). What is marked **found** was read from HEC-RAS 7.0.1's
 own files and programs, or measured by running them.
 
 ## Why
@@ -82,6 +82,17 @@ from a driver, and gives back temperature in each water quality cell.
 - **A restarted hydraulic window's first row is incomplete.** HEC-RAS writes the window's starting row with water
   surface and flow from the restart file, but lateral flows as 0 and velocities not yet computed. The water quality
   engine reads it, so the wrapper copies that row from the previous window.
+- **A lateral's inflow comes from the `.bc##`, not from the hydraulics.** The `.bc##` carries its own flow series
+  for each lateral inflow (`Lateral Boundary Conditions`: `Lateral Uniform Lateral: <river> <reach> <RS> - <RS>`
+  for a uniform lateral, `Lateral Point Lateral: <river> <reach> <RS>` for a point lateral), in the plan's units:
+  m3/s in an SI `.bc##` (the probe's `1`, `.5` and `-1`, as the `.u##` gave them, while the `.b##` has
+  `35.31467`, `17.65733` and `-35.3146` cfs: `tools/si_units_probe.py`). The engine takes the lateral's water from
+  that series. Found by Basin Ledger on the Saline-Raisin study's reach (Dec 11, 2026): 0.043 m3/s of 11 C
+  dewatering set in the `.b01` alone moved the hydraulics and left the reach within 0.04 C of the baseline; with the
+  same flow in the `.bc01` too, the cell below ran 2.5 C cooler, as the study's own plan with the flow in its
+  `.u##`. An upstream flow hydrograph has no `.bc##` flow series (the engine takes it from the hydraulics), nor
+  does a groundwater interflow; whether the engine carries a groundwater interflow's water at all hasn't been
+  checked.
 - **Output rows are step averages.** `.wq##.hdf`'s cell values, labelled at step times, are averages over the step,
   not states; the restart holds the state. The wrapper reports the restart's state.
 - **The cell output file** (`.wq##.hdf`, read from the engine's output on the Saline and Bald Eagle models):
@@ -102,6 +113,17 @@ from a driver, and gives back temperature in each water quality cell.
   once in Windows HEC-RAS 7.0.1 (Compute, water quality on) for its `.b02`, `.x01` and `.bc02`; take its
   `.p02.hdf` as `.p02.tmp.hdf` with the `Results` group removed; put the four files in `work/models/nutrient-wq`.
   `HECRAS_BMI_WQ=1 uv run pytest tests/test_wq.py` then runs the restart test (about 2 minutes in the VM).
+- **The SI units probe** (`tools/si_units_probe.py`, staged as `tests/data/models/nutrient-si`): the Nutrient
+  variant with a point lateral, a groundwater interflow and a downstream stage hydrograph too, for the `.b##` and
+  `.bc##` units and the lateral series' names.
+- **The Saline-Raisin study's reach** (18.9 km of the Saline River, SI, 126 cells, temperature by energy budget;
+  github.com/northlinehydrology/saline-raisin-study, BSD-3). `scripts/saline_lateral_test.py` runs its plan 01 with
+  the study's construction dewatering (0.04296 m3/s at 11 C) set on an empty lateral through the BMI, against its
+  plan 03, which has the same flow in its unsteady flow file, in daily windows with 60 s water quality steps: over 3
+  days the two are bit-identical at every hour and cell (Dec 12, 2026), and the cell below the lateral runs 1.79 C
+  cooler on average than plan 01's own (0.68 to 2.50 C). With 0.4.0, the same flow reached the hydraulics as 0.0012
+  m3/s and the water quality engine not at all. `HECRAS_BMI_SALINE=<study>/data/ras/stage uv run pytest
+  tests/test_wq.py` runs it (2 days).
 - **Bald Eagle Creek with temperature** (`tools/bald_eagle_temperature.py`): HEC's 1D unsteady example with water
   temperature by energy budget. Its `.bc01` (U.S. customary units) is the next test; see below.
 
@@ -158,6 +180,13 @@ also carries the hydraulics' differences: 3.6e-5 deg C after two days on Bald Ea
 - **Cells** are points midway between the cross sections at their ends, named `river/reach/RS - RS`.
   Temperature boundaries are named `river/reach/RS` (upstream) or `river/reach/RS - RS` (laterals), at the cross
   section or midway along the lateral. Met datasets are named as in the plan, at the middle of the cells they cover.
+- **Lateral flows.** A flow set through `boundary_water__volume_flow_rate` on a lateral inflow is written into the
+  window's `.bc##` lateral series too (since 0.5.0), as the hydraulics take it (the `.b##`'s eight characters in cfs,
+  converted to m3/s, then the `.bc##`'s twelve characters), with its sign, and the window's `.bc##` is read back to
+  check it. At `initialize`, each lateral's `.bc##` series is checked against its `.b##` series, converted, within
+  1% (Ras.exe 7.0.1 writes some `.b##` values to three digits: `9.42E-02` for 0.094290 cfs); a model whose two
+  disagree beyond that, or a lateral set through the BMI that has no `.bc##` series, is refused. hecras-bmi 0.4.0
+  and earlier wrote the `.b##` only, so the water quality engine never saw a flow set through the BMI.
 - **Inputs** replace their series over each following window with the value, constant, until set again; NaN goes
   back to the plan's own series. Values are taken as the `.bc` holds them (12 characters) and read back that way.
   Before the first update, inputs read as their series' first value. A constant over a day flattens the diurnal

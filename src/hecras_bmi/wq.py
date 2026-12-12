@@ -30,7 +30,7 @@ import os
 import re
 import shutil
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 
@@ -398,6 +398,7 @@ class Layout:
     cell_faces: list[tuple[int, int]]        # (upstream face, downstream face), 1-based
     boundaries: list[tuple[str, str]]        # (constituent, location label) of each boundary series, in order
     met_names: list[str]                     # met dataset names
+    laterals: list[str] = field(default_factory=list)   # each lateral inflow's flow series, by its label
 
     @property
     def n_cells(self) -> int:
@@ -420,15 +421,17 @@ def layout(b: Bc) -> Layout:
         _, up, dn = (int(x) for x in l.split()[:3])
         cells.append((up, dn))
     k0, k1 = ls.index("Boundary Conditions"), ls.index("Lateral Boundary Conditions")
-    bnds = [tuple(s.label.split(" at: ", 1)) for s in b.series() if k0 < s.count_line < k1 and " at: " in s.label]
+    found = b.series()
+    bnds = [tuple(s.label.split(" at: ", 1)) for s in found if k0 < s.count_line < k1 and " at: " in s.label]
     m0 = ls.index("Meteorological Datasets")
+    lats = [s.label for s in found if k1 < s.count_line < m0 and s.label.startswith("Lateral ")]
     nm = int(ls[m0 + 1])
     met_names, k = [], m0 + 2
     for _ in range(nm):
         met_names.append(ls[k].strip())
         k = next(q for q in range(k + 1, len(ls)) if ls[q] == MET[-1]) + 1
         k = next(q for q in range(k, len(ls)) if not _INT.match(ls[q]) and not _is_pairs(ls[q]))
-    return Layout(faces, cells, bnds, met_names)
+    return Layout(faces, cells, bnds, met_names, lats)
 
 
 def met_series(b: Bc) -> list[dict[str, Series]]:
@@ -438,6 +441,31 @@ def met_series(b: Bc) -> list[dict[str, Series]]:
     if len(found) % len(MET):
         raise ValueError(f".bc met data: {len(found)} series, not a multiple of {len(MET)}")
     return [{s.label: s for s in found[k:k + len(MET)]} for k in range(0, len(found), len(MET))]
+
+
+_B_LATERAL = re.compile(r"^(Uniform )?Lateral Inflow (?:Time Series|Hydrograph) - River: (.*?)  Reach: (.*?)  RS: (.*?)"
+                        r" to (.*)$")
+
+
+def lateral_label(b_key: str, lay: Layout) -> str | None:
+    """The .bc## flow series of the lateral inflow a .b## series feeds, by its label, or None if the .b## series isn't
+    a lateral inflow or the .bc## has no series for it.
+
+    Found on HEC-RAS 7.0.1 (``tools/si_units_probe.py``): the .b##'s ``Uniform Lateral Inflow Time Series - River:
+    <river>  Reach: <reach>  RS: <from> to <to>`` is the .bc##'s ``Lateral Uniform Lateral: <river> <reach> <from> -
+    <to>``, and a point lateral's ``Lateral Inflow Time Series - ... RS: <at> to <next>`` its ``Lateral Point Lateral:
+    <river> <reach> <at>``. An upstream flow hydrograph or a groundwater interflow has no .bc## flow series: the engine
+    takes an upstream inflow from the hydraulics."""
+    m = _B_LATERAL.match(b_key.strip())
+    if not m:
+        return None
+    uniform, river, reach, rs1, rs2 = m.groups()
+    loc = f"{river} {reach} {rs1} - {rs2}" if uniform else f"{river} {reach} {rs1}"
+    want = ("Lateral Uniform Lateral: " if uniform else "Lateral Point Lateral: ") + " ".join(loc.split())
+    hits = [x for x in lay.laterals if " ".join(x.split()) == want]
+    if len(hits) > 1:
+        raise ValueError(f"{len(hits)} .bc## lateral series match {b_key!r}: {hits}")
+    return hits[0] if hits else None
 
 
 # ---------------------------------------------------------------- windows
@@ -490,6 +518,11 @@ class WqWindows:
         # held inputs: boundary series (index in layout.boundaries) and met (dataset, series name) -> .bc value
         self.held_bnd = np.full(len(self.layout.boundaries), np.nan)
         self.held_met = {(k, m): np.nan for k in range(len(self.layout.met_names)) for m in MET}
+        # held lateral inflows: .bc lateral label -> (day from the window's start, flow in the .bc's units) points,
+        # the last held to the window's end; a flow held over the window is one point at day 0. An SI .bc## holds
+        # lateral flows in m3 s-1 (Ras.exe writes the .u##'s 1 m3/s as 1, while the .b## has 35.31467 cfs). Values
+        # are written with their sign: a negative lateral is a withdrawal.
+        self.held_lat: dict[str, list[tuple[float, float]]] = {}
         self.steps: list[tuple[float, float]] = []
         self._last_row: dict[str, np.ndarray] = {}
 
@@ -546,12 +579,19 @@ class WqWindows:
         for (k, m), v in self.held_met.items():
             if not np.isnan(v):
                 b.set_series(met_series(b)[k][m], [(0.0, v), (last, v)])
+        lats = {label: self._window_points(pts, last) for label, pts in self.held_lat.items()}
+        for label, pts in lats.items():
+            s = next((x for x in b.series() if x.label == label), None)
+            if s is None:
+                raise WqEngineError(f"the .bc has no lateral series {label!r}")
+            b.set_series(s, pts)
 
         f = self.folder
         if f.exists():
             shutil.rmtree(f)
         f.mkdir(parents=True)
         b.write(f / f"{self.project}.bc{self.plan}")
+        self._check_written(f / f"{self.project}.bc{self.plan}", lats)
         shutil.copy2(hydraulics, f / self.hdf)
         self._carry_start(f / self.hdf)
         self._add_kinetics(f / self.hdf)
@@ -574,6 +614,27 @@ class WqWindows:
             self.keep.mkdir(parents=True, exist_ok=True)
             shutil.copy2(self.output, self.keep / self.kept_name(start))
         return st
+
+    @staticmethod
+    def _window_points(pts: list[tuple[float, float]], last: float) -> list[tuple[float, float]]:
+        """A held series' points inside the window's run, [0, last] in days, the value at the last point held to
+        ``last``."""
+        if not pts:
+            raise ValueError("a held series needs at least one point")
+        keep = [(float(d), float(v)) for d, v in sorted(pts) if d < last]
+        if not keep or keep[0][0] > 0:
+            raise ValueError(f"a held series must start at the window's start (day 0), not day {sorted(pts)[0][0]:g}")
+        return keep + [(last, keep[-1][1])]
+
+    def _check_written(self, path: Path, lats: dict[str, list[tuple[float, float]]]) -> None:
+        """Read the window's .bc back: each held lateral as set, to the 12 characters it holds."""
+        w = Bc.read(path)
+        got = {s.label: s for s in w.series() if s.label in lats}
+        for label, pts in lats.items():
+            have = got[label].pairs(w.lines) if label in got else []
+            want = [(round(d, 8), value12(v).strip()) for d, v in pts]
+            if [(round(d, 8), v) for d, v in have] != want:
+                raise WqEngineError(f"{path.name}: lateral {label!r} reads back as {have}, not {want}")
 
     def _add_kinetics(self, hdf: Path) -> None:
         with h5py.File(hdf, "r+") as h:

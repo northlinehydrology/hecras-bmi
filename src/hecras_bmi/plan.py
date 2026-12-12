@@ -22,6 +22,8 @@ from pathlib import Path
 import h5py
 import numpy as np
 
+from .units import Units
+
 W = 8  # field width in the .b file
 
 
@@ -442,14 +444,35 @@ _HDF_KIND = {"Flow Hydrographs": "flow", "Lateral Inflow Hydrographs": "flow", "
              "Stage Hydrographs": "stage", "Ground Water Inflows": "groundwater"}
 
 
+# The .b##'s units, whatever the plan's: HEC-RAS 7.0.1 holds every series in it in U.S. customary units, in an SI plan
+# too (docs/hecras-notes.md, "Units in the .b##"): flows in cfs, stages, gate openings and groundwater stages in feet.
+B_UNITS = Units.of("US Customary")
+
+
+def b_factor(kind: str) -> float:
+    """SI per unit of a .b## series of this kind: m3 s-1 per cfs for flows, m per foot for the rest."""
+    return B_UNITS.flow if kind == "flow" else B_UNITS.length
+
+
+def plan_factor(units: Units, kind: str) -> float:
+    """SI per unit of a plan-HDF series of this kind, in the plan's own units."""
+    return units.flow if kind == "flow" else units.length
+
+
 @dataclass
 class Boundary:
     """A timed boundary series: where the engine reads it (its .b key, its plan-HDF dataset, or both), its kind
-    (flow, stage, gate or groundwater) and its series."""
+    (flow, stage, gate or groundwater) and its series.
+
+    ``pairs`` are in the units of the file the engine reads the boundary from: the .b##'s U.S. customary units for a
+    1D boundary, whatever the plan's units; the plan's own units for a 2D boundary line (plan HDF only). ``si`` is
+    SI per unit of ``pairs`` (m3 s-1 per cfs, m per foot, ...), and ``hdf_si`` SI per unit of the plan-HDF copy."""
     b_header: str | None
     hdf_name: str | None
-    pairs: list[tuple[float, float]]   # (hours from the plan's start, value in model units)
+    pairs: list[tuple[float, float]]   # (hours from the plan's start, value in the units the engine reads)
     kind: str = "flow"
+    si: float = 1.0
+    hdf_si: float = 1.0
 
     @property
     def id(self) -> str:
@@ -474,15 +497,25 @@ PLACEHOLDER = "River: Fake River"  # HEC-RAS's stand-in .b entry for a 2D bounda
 
 
 def boundaries(b_text: str, hdf_path: Path | None = None) -> list[Boundary]:
-    """The plan's timed boundaries, each with where RasUnsteady reads it.
+    """The plan's timed boundaries, each with where RasUnsteady reads it and its units.
 
     Tested on 7.0.1: 1D flow and stage hydrographs, lateral inflows, gate openings and groundwater stages are
     read from the .b file (a change made only in the plan HDF has no effect; gates have no HDF copy); a 2D
     boundary line's series is read from the plan HDF, and the .b holds a placeholder for it ("River: Fake River",
     a constant). A .b series is matched to its HDF copy by its values, so both can be kept in step and the
     boundary takes HEC-RAS's own name.
+
+    The .b## is in U.S. customary units whatever the plan's (``B_UNITS``); the plan HDF, named in its root's ``Units
+    System``, in the plan's. So in an SI plan a .b series and its HDF copy are matched with the conversion, or, for a
+    groundwater stage, as the same number: Ras.exe 7.0.1 copies an SI plan's groundwater stage into the .b## without
+    converting it, and the engine reads it as feet (docs/hecras-notes.md).
     """
     lines = b_text.replace("\r\n", "\n").split("\n")
+    units = B_UNITS
+    if hdf_path is not None:
+        with h5py.File(hdf_path, "r") as h:
+            if "Units System" in h.attrs:
+                units = Units.of(_attr(h.attrs, "Units System"))
     out = []
     for s in find_series(lines):
         if PLACEHOLDER in s.key:
@@ -491,7 +524,7 @@ def boundaries(b_text: str, hdf_path: Path | None = None) -> list[Boundary]:
         for line in lines[s.count_idx + 1: s.count_idx + 1 + s.data_lines]:
             tokens += _fields(line)
         pairs = [(float(tokens[k]), float(tokens[k + 1])) for k in range(0, 2 * s.n, 2)]
-        out.append(Boundary(s.key, None, pairs, s.kind))
+        out.append(Boundary(s.key, None, pairs, s.kind, b_factor(s.kind), plan_factor(units, s.kind)))
     if hdf_path is None:
         return out
     cands = {}
@@ -510,18 +543,25 @@ def boundaries(b_text: str, hdf_path: Path | None = None) -> list[Boundary]:
     for b in out:
         t = np.array([p[0] for p in b.pairs])
         v = np.array([p[1] for p in b.pairs])
-        for name, (kind, a) in cands.items():
-            if name in used or kind != b.kind or len(a) != len(t):
-                continue
-            if np.allclose(a[:, 0] * 24, t, atol=1e-3) and np.allclose(a[:, 1], v, rtol=1e-4, atol=1e-3):
-                b.hdf_name = name
-                used.add(name)
+        found = None
+        for scale in (b.si / b.hdf_si, 1.0):   # converted, then as the same number (an SI plan's groundwater)
+            for name, (kind, a) in cands.items():
+                if name in used or kind != b.kind or len(a) != len(t):
+                    continue
+                if np.allclose(a[:, 0] * 24, t, atol=1e-3) and np.allclose(a[:, 1], v * scale, rtol=1e-4, atol=1e-3):
+                    found = name
+                    break
+            if found:
                 break
+        if found:
+            b.hdf_name = found
+            used.add(found)
     for name, (kind, a) in cands.items():
-        # an HDF series with no .b copy is a 2D boundary line's (flow or stage); unmatched groundwater copies
-        # are never read
+        # an HDF series with no .b copy is a 2D boundary line's (flow or stage), in the plan's units; unmatched
+        # groundwater copies are never read
         if name not in used and kind in ("flow", "stage") and name.startswith("2D:"):
-            out.append(Boundary(None, name, [(float(d) * 24, float(q)) for d, q in a], kind))
+            f = plan_factor(units, kind)
+            out.append(Boundary(None, name, [(float(d) * 24, float(q)) for d, q in a], kind, f, f))
     return out
 
 

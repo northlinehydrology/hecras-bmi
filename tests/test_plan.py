@@ -154,3 +154,42 @@ def test_windows_choose_as_the_unbroken_run():
 
 def test_interval_seconds():
     assert interval_seconds("30SEC") == 30 and interval_seconds("1HOUR") == 3600 and interval_seconds("2MIN") == 120
+
+
+# ---------------------------------------------------------------- units in the .b## (an SI plan)
+
+SI = DATA / "models" / "nutrient-si"   # tools/si_units_probe.py, as Ras.exe 7.0.1 wrote it, staged
+
+
+def test_b_holds_us_customary_units_in_an_si_plan():
+    """Ras.exe 7.0.1 wrote the SI plan's 0.75 m3/s inflow as 26.486 cfs, 1 and 0.5 m3/s laterals as 35.31467 and
+    17.65733 cfs, and the 1631 m stage as 5351.05 ft; boundaries() gives each its factor to SI and its HEC-RAS name."""
+    from hecras_bmi.plan import boundaries
+    from hecras_bmi.units import FT, FT3
+
+    found = boundaries((SI / "WaterQualityExamp.b02").read_text(), SI / "WaterQualityExamp.p02.tmp.hdf")
+    by = {b.id: b for b in found}
+    up = by["River: Chester Creek  Reach: Upstream Reach  RS: 13.6"]
+    assert up.b_header and up.hdf_name == up.id and up.si == FT3 and up.hdf_si == 1.0
+    assert up.value_at(0) == 26.486 and up.value_at(0) * up.si == pytest.approx(0.75, rel=1e-5)
+    lat = by["River: Chester Creek  Reach: Upstream Reach  RS: 8.5 to 7.65"]
+    assert lat.si == FT3 and lat.value_at(0) * lat.si == pytest.approx(0.5, rel=1e-6)
+    uni = by["River: Chester Creek  Reach: Upstream Reach  RS: 5.95 to 5.10"]
+    assert uni.value_at(0) * uni.si == pytest.approx(-1.0, rel=1e-5)
+    st = by["River: Chester Creek  Reach: Upstream Reach  RS: 0"]
+    assert st.kind == "stage" and st.si == FT and st.value_at(0) * st.si == pytest.approx(1631.0, abs=2e-3)
+    # the groundwater stage: Ras.exe copied 1641 (m) unconverted and the engine reads it as feet (500.18 m in its
+    # results); matched to its HDF copy as the same number, and given as the engine takes it
+    gw = by["River: Chester Creek  Reach: Upstream Reach  RS: 4.25 to 3.4"]
+    assert gw.kind == "groundwater" and gw.si == FT and gw.value_at(0) == 1641.0
+    assert gw.value_at(0) * gw.si == pytest.approx(500.1768)
+
+
+def test_b_units_in_a_us_plan_are_the_plans():
+    from hecras_bmi.plan import boundaries
+    from hecras_bmi.units import FT, FT3
+
+    m = DATA / "models" / "baldeagle-1d"
+    found = boundaries((m / "BaldEagle.b01").read_text(), m / "BaldEagle.p01.tmp.hdf")
+    assert {b.kind: (b.si, b.hdf_si) for b in found} == {"flow": (FT3, FT3), "gate": (FT, FT)}
+    assert next(b for b in found if b.kind == "flow").hdf_name is not None
