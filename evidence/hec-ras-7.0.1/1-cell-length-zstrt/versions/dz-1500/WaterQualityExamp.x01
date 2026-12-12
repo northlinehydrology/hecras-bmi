@@ -1,0 +1,223 @@
+HEC-RAS 7.0.1 June 2026
+Section - Arrays Sizes
+UnstNut                                                         
+       1       1       0      54      72       F
+      18      18       0       0       0       0       0       0
+       0       0       0       F       T       0       0       0       0       0       0       0
+       0       0       F       T       0       0       0       F       0       0       F
+       0
+       1       1       0       F       T       F       0      18      30       F       F       F       0
+       0     .01       F   .0328      20   .9843   .0328       T       5       T       F
+Section - Expansion and Contraction Coefficients
+      .1      .3       1
+Section - Job Control
+       1       1       1       F       F       1
+Section - Junction Information
+Section - Reach Boundaries
+       T       T       1      18        Chester Creek          F       F
+Section - Encroachment Data
+Section - Observed Water Surface Data
+Section - Roughness Change Factors
+Section - Breach Data
+Section - Storage Area Data
+Section - Storage Area Connection Data
+Section - Pump Station Data
+Section - River Reach Data
+NODE   1Upstream Reach  13.6    1377.9531377.9531377.953       0                           0.413            3.08
+       1       F
+       4
+       0 590.551       0 577.428   41.01 577.428   41.01 590.551
+Section - XS Manning's/Roughness Data
+       2       F       F       0
+       0     .08   41.01     .08
+                                       F       F       0   41.01       F       F      .1      .3                
+       0       0       F
+       0       F
+  577.92    .623      20
+NODE   1Upstream Reach  13.18   1410.7611410.7611410.761       0                           0.419           3.012
+       1       F
+       4
+       0 584.974       0  571.85   41.01  571.85   41.01 584.974
+Section - XS Manning's/Roughness Data
+       2       F       F       0
+       0     .08   41.01     .08
+                                       F       F       0   41.01       F       F      .1      .3                
+       0       0       F
+       0       F
+ 572.343    .623      20
+NODE   1Upstream Reach  12.75   2788.7142788.7142788.714       0                           0.425           2.942
+       1       F
+       4
+       0 579.396       0 566.273   41.01 566.273   41.01 579.396
+Section - XS Manning's/Roughness Data
+       2       F       F       0
+       0     .08   41.01     .08
+                                       F       F       0   41.01       F       F      .1      .3                
+       0       0       F
+       0       F
+ 566.765    .623      20
+NODE   1Upstream Reach  11.90   2788.7142788.7142788.714       0                           0.437           2.804
+       1       F
+       4
+       0 568.241       0 555.118   41.01 555.118   41.01 568.241
+Section - XS Manning's/Roughness Data
+       2       F       F       0
+       0     .08   41.01     .08
+                                       F       F       0   41.01       F       F      .1      .3                
+       0       0       F
+       0       F
+  555.61    .623      20
+NODE   1Upstream Reach  11.05   2788.7142788.7142788.714       0                           0.448           2.666
+       1       F
+       4
+       0 557.087       0 543.963   41.01 543.963   41.01 557.087
+Section - XS Manning's/Roughness Data
+       2       F       F       0
+       0     .08   41.01     .08
+                                       F       F       0   41.01       F       F      .1      .3                
+       0       0       F
+       0       F
+ 544.455    .623      20
+NODE   1Upstream Reach  10.2    2788.7142788.7142788.714       0                            0.46           2.528
+       1       F
+       4
+       0 545.932       0 532.808   41.01 532.808   41.01 545.932
+Section - XS Manning's/Roughness Data
+       2       F       F       0
+       0     .08   41.01     .08
+                                       F       F       0   41.01       F       F      .1      .3                
+       0       0       F
+       0       F
+   533.3    .623      20
+NODE   1Upstream Reach  9.35    2788.7142788.7142788.714       0                           0.472            2.39
+       1       F
+       4
+       0 536.171       0 523.048   41.01 523.048   41.01 536.171
+Section - XS Manning's/Roughness Data
+       2       F       F       0
+       0     .08   41.01     .08
+                                       F       F       0   41.01       F       F      .1      .3                
+       0       0       F
+       0       F
+  523.54    .623      20
+NODE   1Upstream Reach  8.5     2788.7142788.7142788.714       0                           0.484           2.252
+       1       F
+       4
+       0 557.743       0 513.287   41.01 513.287   41.01 557.743
+Section - XS Manning's/Roughness Data
+       2       F       F       0
+       0     .08   41.01     .08
+                                       F       F       0   41.01       F       F      .1      .3                
+       0       0       F
+       0       F
+ 513.779    .984      45
+NODE   1Upstream Reach  7.65    2788.7142788.7142788.714       0                           0.495           2.114
+       1       F
+       4
+       0  516.65       0 503.527   41.01 503.527   41.01  516.65
+Section - XS Manning's/Roughness Data
+       2       F       F       0
+       0     .08   41.01     .08
+                                       F       F       0   41.01       F       F      .1      .3                
+       0       0       F
+       0       F
+ 504.019    .623      20
+NODE   1Upstream Reach  6.8     2788.7142788.7142788.714       0                           0.507           1.975
+       1       F
+       4
+       0  506.89       0 493.766   41.01 493.766   41.01  506.89
+Section - XS Manning's/Roughness Data
+       2       F       F       0
+       0     .08   41.01     .08
+                                       F       F       0   41.01       F       F      .1      .3                
+       0       0       F
+       0       F
+ 494.259    .623      20
+NODE   1Upstream Reach  5.95    2788.7142788.7142788.714       0                           0.519           1.837
+       1       F
+       4
+       0 497.129       0 484.006   41.01 484.006   41.01 497.129
+Section - XS Manning's/Roughness Data
+       2       F       F       0
+       0     .07   41.01     .07
+                                       F       F       0   41.01       F       F      .1      .3                
+       0       0       F
+       0       F
+ 484.498    .623      20
+NODE   1Upstream Reach  5.10    2788.7142788.7142788.714       0                           0.531           1.699
+       1       F
+       4
+       0 488.763       0  475.64   41.01  475.64   41.01 488.763
+Section - XS Manning's/Roughness Data
+       2       F       F       0
+       0     .07   41.01     .07
+                                       F       F       0   41.01       F       F      .1      .3                
+       0       0       F
+       0       F
+ 476.132    .623      20
+NODE   1Upstream Reach  4.25    2788.7142788.7142788.714       0                           0.542           1.561
+       1       F
+       4
+       0 480.397       0 467.274   41.01 467.274   41.01 480.397
+Section - XS Manning's/Roughness Data
+       2       F       F       0
+       0     .07   41.01     .07
+                                       F       F       0   41.01       F       F      .1      .3                
+       0       0       F
+       0       F
+ 467.766    .623      20
+NODE   1Upstream Reach  3.4     2788.7142788.7142788.714       0                           0.554           1.423
+       1       F
+       4
+       0 472.031       0 458.907   41.01 458.907   41.01 472.031
+Section - XS Manning's/Roughness Data
+       2       F       F       0
+       0     .07   41.01     .07
+                                       F       F       0   41.01       F       F      .1      .3                
+       0       0       F
+       0       F
+   459.4    .623      20
+NODE   1Upstream Reach  2.55    2788.7142788.7142788.714       0                           0.566           1.285
+       1       F
+       4
+       0 460.384       0 450.541   41.01 450.541   41.01 460.384
+Section - XS Manning's/Roughness Data
+       2       F       F       0
+       0     .07   41.01     .07
+                                       F       F       0   41.01       F       F      .1      .3                
+       0       0       F
+       0       F
+ 451.033    .459      20
+NODE   1Upstream Reach  1.7     2788.7142788.7142788.714       0                           0.578           1.147
+       1       F
+       4
+       0 455.299       0 442.175   41.01 442.175   41.01 455.299
+Section - XS Manning's/Roughness Data
+       2       F       F       0
+       0     .07   41.01     .07
+                                       F       F       0   41.01       F       F      .1      .3                
+       0       0       F
+       0       F
+ 442.667    .623      20
+NODE   1Upstream Reach  0.85    2788.7142788.7142788.714       0                           0.589           1.008
+       1       F
+       4
+       0 446.932       0 433.809   41.01 433.809   41.01 446.932
+Section - XS Manning's/Roughness Data
+       2       F       F       0
+       0     .07   41.01     .07
+                                       F       F       0   41.01       F       F      .1      .3                
+       0       0       F
+       0       F
+ 434.301    .623      20
+NODE   1Upstream Reach  0         65.617  65.617  65.617       0                           0.601            0.87
+       1       F
+       4
+       0 438.566       0 425.443   41.01 425.443   41.01 438.566
+Section - XS Manning's/Roughness Data
+       2       F       F       0
+       0     .07   41.01     .07
+                                       F       F       0   41.01       F       F      .1      .3                
+       0       0       F
+       0       F
+ 425.935    .623      20

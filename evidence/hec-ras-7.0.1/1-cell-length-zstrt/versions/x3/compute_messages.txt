@@ -1,0 +1,80 @@
+Plan: 'Unsteady Nutrient' (WaterQualityExamp.p02)
+Simulation started at: 12Dec2026 08:38:27 AM
+
+Writing Plan GIS Data...
+Completed Writing Plan GIS Data
+Writing Geometry...
+  Computing Bank Lines
+  Bank lines generated in 41 ms
+  Computing Edge Lines
+  Edge Lines generated in 46 ms
+  Computing XS Interpolation Surface
+  XS Interpolation Surface generated in 47 ms
+Completed Writing Geometry
+Writing Event Conditions ...
+Completed Writing Event Condition Data
+
+	
+Geometric Preprocessor HEC-RAS 7.0.1 June 2026
+ 
+
+Finished Processing Geometry
+
+Parallelization CPU Affinity ON (Performance Cores 0,1,2,3)
+
+Performing Unsteady Flow Simulation  HEC-RAS 7.0.1 June 2026
+ 
+	
+Unsteady Input Summary:
+
+     1D Unsteady Finite Difference Numerical Solution
+     Number of cross sections:       18
+
+Overall Volume Accounting Error in 1000 m^3:         -0.006157
+Overall Volume Accounting Error as percentage:          0.000689
+Please review "Computational Log File" output for volume accounting details
+
+Writing Results to DSS
+
+Finished Unsteady Flow Simulation
+
+Reading Unsteady Data for Post Process...
+Completed Reading Unsteady Data for Post Process
+
+	
+Running Post Processor  HEC-RAS 7.0.1 June 2026
+ 
+
+Finished Post Processing
+
+
+Generating Time Series Post Process File ...
+   Writing 1D Data: Water-Surface
+   Writing 1D Data: Flow
+Time Series Post Process file generated [138 ms]
+
+Performing Water Quality Simulation Version 6.x
+Results filename  (h5)     = C:\hecras-bmi-ras\x3-95c6db92\WaterQualityExamp.p02.hdf
+IC BC filename    (text)   = C:\hecras-bmi-ras\x3-95c6db92\WaterQualityExamp.bc02
+Messages filename (text)   = C:\hecras-bmi-ras\x3-95c6db92\WaterQualityExamp.wq_msg02
+Output filename   (binary) = C:\hecras-bmi-ras\x3-95c6db92\WaterQualityExamp.wq02
+Output filename   (hdf)    = C:\hecras-bmi-ras\x3-95c6db92\WaterQualityExamp.wq02.hdf                                                                                                                                                                                                                                                                                                                                                                                                                                                                        
+********************************************************************************************************
+*  Fatal Error - Opening reading input file: C:\hecras-bmi-ras\x3-95c6db92\WaterQualityExamp.bc02
+Execution terminated
+********************************************************************************************************
+
+Computations Summary
+
+Computation Task	Time(hh:mm:ss)
+Completing Geometry, Flow and Plan	       2
+Preprocessing Geometry	<1
+Unsteady Flow Computations	<1
+Post-Processing	<1
+Generating Time Series Post Process	       1
+Water Quality Computations	<1
+Complete Process	       5
+
+Computation Speed	Simulation/Runtime
+Unsteady Flow Computations	669767x
+Complete Process	66628x
