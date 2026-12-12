@@ -668,6 +668,98 @@ def pathway_names(hdf: Path) -> set[str] | None:
         return {n for g in _selected_libraries(h) for n in _names(g["Pathways"]["Pathway Name"][()])}
 
 
+# ---------------------------------------------------------------- cell lengths
+
+XSEC = "Geometry/GeomPreprocess/XSEC Properties"
+XSEC_TABLES = "Geometry/GeomPreprocess/Property Tables"
+XS_ATTRIBUTES = "Geometry/Cross Sections/Attributes"
+# a cross section's elevations in XSEC Properties; the preprocessor writes 1.03632e38 where one has none
+XSEC_ELEVATIONS = ("ELV", "ZMN", "ZSTRT", "Z_OB_Store", "Priessman Elevation", "Top of Pilot Channel")
+CELL_LENGTHS = ("engine", "channel")
+
+
+def _xs_index(h: h5py.File) -> dict[tuple[str, str, str], int]:
+    a = h[XS_ATTRIBUTES][:]
+    rs = "RS" if "RS" in a.dtype.names else "Station"
+    return {(" ".join(_names([r["River"]])[0].split()), " ".join(_names([r["Reach"]])[0].split()),
+             _names([r[rs]])[0]): j for j, r in enumerate(a)}
+
+
+def cell_lengths(hdf: Path, lay: "Layout") -> tuple[np.ndarray, np.ndarray]:
+    """Each water quality cell's length (m in an SI plan), in the layout's order: (the engine's, the channel's).
+
+    The engine's is what HEC-RAS 7.0.1's engine takes: ``ZSTRT`` of the cell's upstream cross section, the start
+    elevation of its property tables (docs/water-quality.md). The channel's is the channel reach length from the
+    cell's upstream face to its downstream face, the sum of ``SLGCH`` (the geometry's channel lengths, as the
+    preprocessor holds them) over the cross sections between them. A cell must lie within one reach."""
+    with h5py.File(hdf, "r") as h:
+        at = _xs_index(h)
+        xp = h[XSEC]
+        z, lch = xp["ZSTRT"][()].astype(np.float64), xp["SLGCH"][()].astype(np.float64)
+        if len(z) != len(at):
+            raise ValueError(f"{hdf}: {len(z)} cross sections in {XSEC}, {len(at)} in {XS_ATTRIBUTES}")
+    eng, ch = [], []
+    for up, dn in lay.cell_faces:
+        (river, reach, rs_up), (river2, reach2, rs_dn) = lay.face_loc[up - 1], lay.face_loc[dn - 1]
+        k = [at.get((" ".join(r.split()), " ".join(c.split()), s)) for r, c, s in
+             ((river, reach, rs_up), (river2, reach2, rs_dn))]
+        if None in k or (river2, reach2) != (river, reach) or k[1] <= k[0]:
+            raise ValueError(f"water quality cell {river}/{reach}/{rs_up} - {river2}/{reach2}/{rs_dn}: not two "
+                             "cross sections of one reach, upstream first (a cell across a junction isn't handled)")
+        eng.append(z[k[0]])
+        ch.append(lch[k[0]:k[1]].sum())
+    return np.array(eng), np.array(ch)
+
+
+def set_cell_lengths(hdf: Path, lay: "Layout") -> np.ndarray:
+    """Make HEC-RAS 7.0.1's engine take each cell's channel length (``cell_lengths``) instead of ``ZSTRT``, in
+    ``hdf`` (a run's copy of the plan HDF, with its results); returns those lengths, in the layout's order.
+
+    The engine takes ``ZSTRT`` both as the start elevation of the property tables, to look up a cross section's
+    flow area and top width at its water surface, and as the cell's length. So every elevation the engine reads
+    at the cell's upstream cross section moves by the same amount, d = length - ``ZSTRT``: its ``XSEC
+    Properties`` elevations, the elevation column of its property table and its water surface at every row. Its
+    depths, areas and widths stay as they were (to single precision), and the engine's cell volume and surface
+    area become the mean of the two faces' flow areas and top widths times the channel length (tested on HEC's
+    Nutrient Example: docs/water-quality.md). Nothing else in the file changes. Never use it on a plan HDF that
+    anything other than the water quality engine reads afterwards: its elevations no longer describe the river."""
+    eng, ch = cell_lengths(hdf, lay)
+    with h5py.File(hdf, "r") as h:
+        at = _xs_index(h)
+    d = np.zeros(len(at))
+    for (up, _), e, c in zip(lay.cell_faces, eng, ch):
+        river, reach, rs = lay.face_loc[up - 1]
+        d[at[(" ".join(river.split()), " ".join(reach.split()), rs)]] = c - e
+    with h5py.File(hdf, "r+") as h:
+        xp = h[XSEC]
+        for k in XSEC_ELEVATIONS:
+            if k in xp:
+                v = xp[k][()]
+                real = np.abs(v.astype(np.float64)) < 1e30
+                xp[k][...] = np.where(real, v.astype(np.float64) + d, v).astype(v.dtype)
+        info, val = h[XSEC_TABLES]["XSEC Info"][:], h[XSEC_TABLES]["XSEC Value"][:]
+        if len(info) != len(d):
+            raise ValueError(f"{hdf}: {len(info)} property tables for {len(d)} cross sections")
+        for j, row in enumerate(info):
+            s, n = int(row[0]), int(row[1])
+            val[s:s + n, 0] = (val[s:s + n, 0].astype(np.float64) + d[j]).astype(val.dtype)
+        h[XSEC_TABLES]["XSEC Value"][...] = val
+        names = next((h[k][:] for k in (f"{TS}/Cross Sections/Cross Section Attributes",
+                                          "Results/Unsteady/Geometry Info/Cross Section Attributes") if k in h), None)
+        if names is None:
+            raise ValueError(f"{hdf}: no results' cross section names to place the water surfaces by")
+        cols = [at[(" ".join(_names([r["River"]])[0].split()), " ".join(_names([r["Reach"]])[0].split()),
+                    _names([r["Station"]])[0])] for r in names]
+        ws = h[f"{TS}/Cross Sections/Water Surface"]
+        w = ws[:]
+        ws[...] = (w.astype(np.float64) + d[cols][None, :]).astype(w.dtype)
+        if not np.allclose(xp["ZSTRT"][()][[at[(" ".join(lay.face_loc[u - 1][0].split()),
+                                                 " ".join(lay.face_loc[u - 1][1].split()), lay.face_loc[u - 1][2])]
+                                             for u, _ in lay.cell_faces]], ch, rtol=1e-6, atol=1e-3):
+            raise RuntimeError(f"{hdf}: ZSTRT doesn't read back as the cells' channel lengths")
+    return ch
+
+
 # ---------------------------------------------------------------- windows
 
 # the .bc's met series: (BMI input name, units, factor from .bc units to SI). An SI .bc holds deg C, mb and W m-2.
@@ -697,11 +789,21 @@ class WqWindows:
     whose output flags are set in each window's plan HDF (the energy budget's heat terms, ``q_net`` and its parts),
     with the pathway step set to the computation step; ``summary`` sets ``System Summary`` (the water continuity
     table in the message file); ``every_step`` sets ``Output Interval`` to the computation step.
+
+    ``cell_length``: ``"engine"`` (the default) leaves HEC-RAS's files as they are, so the engine takes each cell's
+    length as HEC-RAS 7.0.1's does (``ZSTRT``, a cross section's start elevation: docs/water-quality.md);
+    ``"channel"`` makes it take the cell's channel length (``set_cell_lengths``, in each window's copy of the plan
+    HDF only), and checks the engine's output for it.
     """
 
     def __init__(self, template: Path, project: str, plan: str, geom: str, folder: Path, engine: WqEngine,
                  step: float | None = None, kinetics: Path | None = None, keep: Path | None = None,
-                 pathways: list[str] | None = None, summary: bool = False, every_step: bool = False):
+                 pathways: list[str] | None = None, summary: bool = False, every_step: bool = False,
+                 cell_length: str = "engine"):
+        if cell_length not in CELL_LENGTHS:
+            raise ValueError(f"cell_length must be one of {', '.join(CELL_LENGTHS)}, not {cell_length!r}")
+        self.cell_length = cell_length
+        self.lengths: np.ndarray | None = None     # the lengths set (cell_length = "channel"), layout order
         self.template = Bc.read(template)
         self.pathways = list(pathways or [])
         self.summary, self.every_step = bool(summary), bool(every_step)
@@ -851,8 +953,20 @@ class WqWindows:
         if self.pathways:
             self.set_pathways(f / self.hdf)
         if xs_tables.exists():   # steady hydraulics' property tables; unsteady runs read the plan HDF
+            if self.cell_length != "engine":
+                raise WqEngineError(f"cell_length = {self.cell_length!r} is for unsteady hydraulics; this plan's "
+                                    f"water quality reads steady property tables ({xs_tables.name})")
             shutil.copy2(xs_tables, f / xs_tables.name)
+        if self.cell_length == "channel":
+            self.lengths = set_cell_lengths(f / self.hdf, self.layout)
         self.engine.run(f, self.hdf)
+        if self.lengths is not None:
+            got = read_output(self.binary, self.layout).lengths
+            if not np.allclose(got, self.lengths, rtol=1e-6, atol=1e-3):
+                k = int(np.argmax(np.abs(got - self.lengths)))
+                raise WqEngineError(f"the engine took cell {k + 1}'s length as {got[k]:g}, not the channel's "
+                                    f"{self.lengths[k]:g}: HEC-RAS's engine doesn't read the cell length as 7.0.1 "
+                                    "does (docs/water-quality.md)")
         lo, hi = step_range(f / f"{self.project}.wq_msg{self.plan}")
         self.steps.append((lo, hi))
         if abs(lo - self.step) > 1e-6 or abs(hi - self.step) > 1e-6:

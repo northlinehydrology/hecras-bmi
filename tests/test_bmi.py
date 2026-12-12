@@ -389,9 +389,13 @@ def test_wq_output_options_are_checked(tmp_path):
         init('summary = "yes"')
     with pytest.raises(ValueError, match="pathways must be a list"):
         init('pathways = "q_net"')
+    with pytest.raises(ValueError, match="cell_length must be one of 'engine', 'channel', not 'reach'"):
+        init('cell_length = "reach"')
+    init('cell_length = "channel"').finalize()
     m = init('pathways = ["q_net", "q_latent"]\nsummary = true\noutput_every_step = true')
     w = m._wq
     assert (w.pathways, w.summary, w.every_step) == (["q_net", "q_latent"], True, True)
+    assert w.cell_length == "engine"                              # HEC-RAS's own, unless asked
     for name, units in (("channel_water__volume", "m3"), ("channel_water_surface__area", "m2")):
         assert name in m.get_output_var_names() and name not in m.get_input_var_names()
         assert m.get_var_units(name) == units
