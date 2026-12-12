@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+
+- **Correction: below an inline structure the water quality engine reads each cross section's own property table.**
+  0.7.0 reported that it read each one's table one node upstream. That was a misreading: HEC-RAS's preprocessor
+  writes one table per cross section in the cross sections' order, then one per inline structure (bridges get none),
+  not one per node in `Node Info` order, so the j-th table the engine reads for the j-th cross section is its own.
+  Checked on HEC's Nutrient Example with one and with two inline weirs added and the channel's width changed below
+  each, every version run through Windows HEC-RAS 7.0.1 (`tools/wq_structure_tables_probe.py`): every cell's top
+  width is its own cross sections' (17 of 17 in each), none their upstream neighbours'; and on the Saline-Raisin
+  study's plans and HEC's Bald Eagle (10 bridges and an inline weir), each table starts at its own cross section's
+  lowest point and the structure's table comes last, at the weir's crest. Nothing in the code's behaviour changes:
+  `cell_length = "channel"` already moved each cross section's own table. `docs/water-quality.md`, "Property tables
+  below a structure", has the evidence and how the misreading happened; the README, `COMPATIBILITY.md` and
+  `docs/hecras-notes.md` no longer list it as a limit.
+
 ## 0.9.0 (2026-12-12)
 
 - **Saving and restarting.** `HecRasBmi.save_state(folder)` saves a run after any update, and
