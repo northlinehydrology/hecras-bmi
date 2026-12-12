@@ -838,6 +838,7 @@ class WqWindows:
         self.held_lat: dict[str, list[tuple[float, float]]] = {}
         self.steps: list[tuple[float, float]] = []
         self._last_row: dict[str, np.ndarray] = {}
+        self.bc: Bc | None = None
 
     @property
     def hdf(self) -> str:
@@ -907,9 +908,16 @@ class WqWindows:
         s = next(x for x in self.template.series() if x.label == label)
         return float(s.pairs(self.template.lines)[0][1])
 
-    def run(self, start: datetime, end: datetime, hydraulics: Path, xs_tables: Path) -> np.ndarray:
+    def run(self, start: datetime, end: datetime, hydraulics: Path, xs_tables: Path,
+            series_lat: dict[str, list[tuple[float, float]]] | None = None,
+            series_bnd: dict[int, list[tuple[float, float]]] | None = None) -> np.ndarray:
         """One window on hydraulics computed for exactly [start, end]; returns the state at end (cells x
-        constituents) and keeps it for the next window."""
+        constituents) and keeps it for the next window.
+
+        ``series_lat`` (lateral label) and ``series_bnd`` (index in ``layout.boundaries``) are series for this window
+        only, (day from the window's start, value in the .bc's units) points from day 0 to the window's end, values
+        as the .bc's twelve characters hold them; they replace the held value or the template's series, and the last
+        value is held over the run's extra steps past the end."""
         secs = (end - start).total_seconds()
         if secs <= 0 or secs % self.step:
             raise ValueError(f"water quality window of {secs:g} s: must be a whole number of {self.step:g} s steps "
@@ -929,15 +937,20 @@ class WqWindows:
         if self.state is not None:
             b.set_initial(self.names, self.state)
         last = days + 2 * self.step / 86400
-        bnd = {f"{c} at: {loc}": v for (c, loc), v in zip(self.layout.boundaries, self.held_bnd)}
-        for label, v in bnd.items():
-            if not np.isnan(v):
-                s = next(x for x in b.series() if x.label == label)
-                b.set_series(s, [(0.0, v), (last, v)])
+        series_bnd = series_bnd or {}
+        bnd, checked = {}, {}
+        for k, ((c, loc), v) in enumerate(zip(self.layout.boundaries, self.held_bnd)):
+            if k in series_bnd:
+                bnd[f"{c} at: {loc}"] = checked[f"{c} at: {loc}"] = self._window_points(series_bnd[k], last)
+            elif not np.isnan(v):
+                bnd[f"{c} at: {loc}"] = [(0.0, v), (last, v)]
+        for label, pts in bnd.items():
+            s = next(x for x in b.series() if x.label == label)
+            b.set_series(s, pts)
         for (k, m), v in self.held_met.items():
             if not np.isnan(v):
                 b.set_series(met_series(b)[k][m], [(0.0, v), (last, v)])
-        lats = {label: self._window_points(pts, last) for label, pts in self.held_lat.items()}
+        lats = {label: self._window_points(pts, last) for label, pts in {**self.held_lat, **(series_lat or {})}.items()}
         for label, pts in lats.items():
             s = next((x for x in b.series() if x.label == label), None)
             if s is None:
@@ -949,7 +962,8 @@ class WqWindows:
             shutil.rmtree(f)
         f.mkdir(parents=True)
         b.write(f / f"{self.project}.bc{self.plan}")
-        self._check_written(f / f"{self.project}.bc{self.plan}", lats)
+        self._check_written(f / f"{self.project}.bc{self.plan}", {**lats, **checked})
+        self.bc = b     # the window's .bc## as written (boundary_series reads its temperatures)
         shutil.copy2(hydraulics, f / self.hdf)
         self._carry_start(f / self.hdf)
         self._add_kinetics(f / self.hdf)
@@ -993,23 +1007,28 @@ class WqWindows:
     @staticmethod
     def _window_points(pts: list[tuple[float, float]], last: float) -> list[tuple[float, float]]:
         """A held series' points inside the window's run, [0, last] in days, the value at the last point held to
-        ``last``."""
+        ``last``. A point inside a run of equal values (as the .bc's twelve characters write them) is left out: the
+        series is the same, and the engine, interpolating between equal values, rounds differently on every
+        segment (a constant written as 25 points ran 1e-13 deg C off the same constant written as two, on HEC's
+        Nutrient model; docs/water-quality.md)."""
         if not pts:
             raise ValueError("a held series needs at least one point")
         keep = [(float(d), float(v)) for d, v in sorted(pts) if d < last]
         if not keep or keep[0][0] > 0:
             raise ValueError(f"a held series must start at the window's start (day 0), not day {sorted(pts)[0][0]:g}")
-        return keep + [(last, keep[-1][1])]
+        keep.append((last, keep[-1][1]))
+        text = [value12(v) for _, v in keep]
+        return [p for k, p in enumerate(keep) if k in (0, len(keep) - 1) or not text[k - 1] == text[k] == text[k + 1]]
 
     def _check_written(self, path: Path, lats: dict[str, list[tuple[float, float]]]) -> None:
-        """Read the window's .bc back: each held lateral as set, to the 12 characters it holds."""
+        """Read the window's .bc back: each held lateral and each series as set, to the 12 characters it holds."""
         w = Bc.read(path)
         got = {s.label: s for s in w.series() if s.label in lats}
         for label, pts in lats.items():
             have = got[label].pairs(w.lines) if label in got else []
             want = [(round(d, 8), value12(v).strip()) for d, v in pts]
             if [(round(d, 8), v) for d, v in have] != want:
-                raise WqEngineError(f"{path.name}: lateral {label!r} reads back as {have}, not {want}")
+                raise WqEngineError(f"{path.name}: series {label!r} reads back as {have}, not {want}")
 
     def _add_kinetics(self, hdf: Path) -> None:
         with h5py.File(hdf, "r+") as h:
