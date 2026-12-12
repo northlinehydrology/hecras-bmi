@@ -216,6 +216,13 @@ class HecRasBmi(Bmi):
         self._open = True
 
     def _wq_setup(self, c: dict, base: Path, src: Path) -> WQ.WqWindows:
+        if self._mesh is not None:
+            raise ValueError(
+                f"{self.project}.p{self.plan} has 2D flow areas ({', '.join(self._mesh.areas)}): HEC-RAS 7.0.1's "
+                "water quality is 1D, and on a plan with 2D areas its engine stops before it starts (its geometry "
+                "tables count each 2D area as a storage area, the results don't: \"Number of storage areas in "
+                "hydrodynamics file does not match\"), so water quality isn't run on one (docs/water-quality.md, "
+                "\"Plans with 2D areas\")")
         bc = (base / c["bc"]).resolve() if "bc" in c else src / f"{self.project}.bc{self.plan}"
         if not bc.exists():
             raise FileNotFoundError(f"{bc}: water quality needs Ras.exe's .bc## for the plan (run the plan once "

@@ -153,6 +153,20 @@ def test_linked_1d_2d(make_bmi):
     assert not any(f.stat().st_size > 50e6 for f in m.run_dir.iterdir())
 
 
+def test_water_quality_is_refused_on_a_plan_with_2d_areas(tmp_path):
+    """HEC-RAS 7.0.1's water quality engine is 1D: on the linked 1D/2D plan it is refused at initialize, with the
+    plan's 2D areas named, before anything else is read (docs/water-quality.md, "Plans with 2D areas")."""
+    from conftest import ENGINE, _plan
+    from hecras_bmi import HecRasBmi
+
+    plan = _plan("baldeagle-1d2d")
+    toml = tmp_path / "wq.toml"
+    toml.write_text(f'plan = "{plan}"\nengine = "{ENGINE}"\nrun_dir = "{tmp_path / "run"}"\n'
+                    "[water_quality]\nstep = 600\n")
+    with pytest.raises(ValueError, match=r"has 2D flow areas \(193, 194, LockHaven\).*water quality is 1D"):
+        HecRasBmi().initialize(str(toml))
+
+
 def test_stage_boundary(make_bmi):
     m = make_bmi("mixed-stage", time_step=6 * 3600.0)
     s = "boundary_water_surface__elevation"
