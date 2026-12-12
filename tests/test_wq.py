@@ -654,6 +654,30 @@ def test_engine_cell_length_is_the_cross_sections_zstrt():
     assert not np.allclose(o.lengths, length, rtol=0.5)       # 1676 m against 420-850 m
 
 
+def test_property_tables_are_the_cross_sections_in_order_then_inline_structures():
+    """HEC-RAS's preprocessor writes one property table per cross section, in the cross sections' order, then one per
+    inline structure; bridges get none. So the j-th table is the j-th cross section's own, below a structure too, which
+    is how the water quality engine reads them and what set_cell_lengths relies on (docs/water-quality.md, "Property
+    tables below a structure"). HEC's Bald Eagle: 178 cross sections, 10 bridges, an inline weir at RS 81500."""
+    with h5py.File(DATA / "models" / "baldeagle-1d" / "BaldEagle.p01.tmp.hdf") as h:
+        info = h["Geometry/GeomPreprocess/Property Tables/XSEC Info"][:]
+        val = h["Geometry/GeomPreprocess/Property Tables/XSEC Value"][:]
+        se = h["Geometry/Cross Sections/Station Elevation Values"][:]
+        si = h["Geometry/Cross Sections/Station Elevation Info"][:]
+        nodes = [t.decode().strip() for t in h["Geometry/GeomPreprocess/Node Info/Node Attributes"]["Type"]]
+        kinds = [s["Type"].decode().strip() for s in h["Geometry/Structures/Attributes"][:]]
+        row = h["Geometry/Structures/Table Info"][kinds.index("Inline")]
+        i0, n = row["Centerline Profile (Index)"], row["Centerline Profile (Count)"]
+        crest = h["Geometry/Structures/Profile Data"][i0:i0 + n, 1].min()     # the weir's centerline profile
+    low = np.array([se[s:s + n, 1].min() for s, n in si])
+    start = val[info[:, 0], 0]
+    assert nodes.count("Bridge") == 10 and nodes.count("Inline Weir") == 1
+    assert len(info) == len(low) + 1
+    assert np.array_equal(start[:len(low)], low)                    # each table starts at its own lowest point
+    assert np.sum(np.abs(start[1:len(low) + 1] - low) < 1e-3) < 5     # not the next node's
+    assert kinds.count("Inline") == 1 and start[-1] == crest == 657.0   # the weir's table, last, from its crest
+
+
 def test_read_output_cuts_rows_and_follows_the_layout(tmp_path):
     from hecras_bmi.wq import read_output
     o = _out()
