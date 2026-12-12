@@ -499,7 +499,7 @@ class HecRasBmi(Bmi):
         ``[time, cell]`` in the cells' order of ``channel_water__temperature``'s grid, from the engine's binary
         output (``.wq##``) in single precision. They are the engine's own: HEC-RAS 7.0.1's engine takes a cell's
         length as its upstream cross section's ZSTRT, not the reach length, so its volume and surface area differ
-        from the geometry's (docs/water-quality.md). ``times`` as in ``wq_series``: seconds since the plan's
+        from the geometry's, unless ``cell_length = "channel"`` (docs/water-quality.md, "Cell length"). ``times`` as in ``wq_series``: seconds since the plan's
         start, after the window's start up to and including its end. With ``output_every_step``, every step."""
         w, path = self._wq_window(window, "output")
         o = self._wq.outputs(w["start"], w["end"], path)

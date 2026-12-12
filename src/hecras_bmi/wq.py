@@ -688,8 +688,8 @@ def _xs_index(h: h5py.File) -> dict[tuple[str, str, str], int]:
 def cell_lengths(hdf: Path, lay: "Layout") -> tuple[np.ndarray, np.ndarray]:
     """Each water quality cell's length (m in an SI plan), in the layout's order: (the engine's, the channel's).
 
-    The engine's is what HEC-RAS 7.0.1's engine takes: ``ZSTRT`` of the cell's upstream cross section, the start
-    elevation of its property tables (docs/water-quality.md). The channel's is the channel reach length from the
+    The engine's is what HEC-RAS 7.0.1's engine takes: the ``ZSTRT`` of the cell's upstream cross section, the
+    start elevation of the property table it reads there (docs/water-quality.md). The channel's is the channel reach length from the
     cell's upstream face to its downstream face, the sum of ``SLGCH`` (the geometry's channel lengths, as the
     preprocessor holds them) over the cross sections between them. A cell must lie within one reach."""
     with h5py.File(hdf, "r") as h:
@@ -718,10 +718,11 @@ def set_cell_lengths(hdf: Path, lay: "Layout") -> np.ndarray:
     The engine takes ``ZSTRT`` both as the start elevation of the property tables, to look up a cross section's
     flow area and top width at its water surface, and as the cell's length. So every elevation the engine reads
     at the cell's upstream cross section moves by the same amount, d = length - ``ZSTRT``: its ``XSEC
-    Properties`` elevations, the elevation column of its property table and its water surface at every row. Its
-    depths, areas and widths stay as they were (to single precision), and the engine's cell volume and surface
-    area become the mean of the two faces' flow areas and top widths times the channel length (tested on HEC's
-    Nutrient Example: docs/water-quality.md). Nothing else in the file changes. Never use it on a plan HDF that
+    Properties`` elevations, the elevation column of the property table it reads there (the j-th for the j-th
+    cross section, as the engine reads them) and its water surface at every row. Its depths, areas and widths stay
+    as the engine had them (to single precision), and its cell volume and surface area become the mean of the two
+    faces' flow areas and top widths times the channel length (tested on HEC's Nutrient Example and the
+    Saline-Raisin study's reach: docs/water-quality.md). Nothing else in the file changes. Never use it on a plan HDF that
     anything other than the water quality engine reads afterwards: its elevations no longer describe the river."""
     eng, ch = cell_lengths(hdf, lay)
     with h5py.File(hdf, "r") as h:
@@ -738,9 +739,11 @@ def set_cell_lengths(hdf: Path, lay: "Layout") -> np.ndarray:
                 real = np.abs(v.astype(np.float64)) < 1e30
                 xp[k][...] = np.where(real, v.astype(np.float64) + d, v).astype(v.dtype)
         info, val = h[XSEC_TABLES]["XSEC Info"][:], h[XSEC_TABLES]["XSEC Value"][:]
-        if len(info) != len(d):
+        if len(info) < len(d):
             raise ValueError(f"{hdf}: {len(info)} property tables for {len(d)} cross sections")
-        for j, row in enumerate(info):
+        # the engine takes the j-th table for the j-th cross section, also where HEC-RAS writes a table for an
+        # inline structure too (one per node): docs/water-quality.md, "Property tables below a structure"
+        for j, row in enumerate(info[:len(d)]):
             s, n = int(row[0]), int(row[1])
             val[s:s + n, 0] = (val[s:s + n, 0].astype(np.float64) + d[j]).astype(val.dtype)
         h[XSEC_TABLES]["XSEC Value"][...] = val
