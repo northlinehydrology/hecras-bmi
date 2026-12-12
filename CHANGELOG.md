@@ -1,5 +1,23 @@
 # Changelog
 
+## Unreleased
+
+- **Saving and restarting.** `HecRasBmi.save_state(folder)` saves a run after any update, and
+  `HecRasBmi.load_state(folder)`, after `initialize` and before the first update, continues it in another process
+  as the saved model would have gone on, bit for bit (decision 3.1 of the HEC slots' design). Saved: HEC-RAS's
+  restart file from the last update's end; every variable's values; the held inputs and series set for the next
+  update; each window's record and boundary series; and with water quality its state (float64, as the engine's
+  restart holds it), its held inputs, the last hydraulic row it carries into the next window, and the last window's
+  output. `manifest.json` names the model by its files' SHA-256 (the plan, `.b##`, geometry, `.bc##`, kinetics
+  and HEC's `RasUnsteady`), its settings (start and end, `time_step`, `threads`, and the water quality's step,
+  `cell_length`, pathways, summary, output and engine) and its variables; `load_state` refuses any other model,
+  naming what differs.
+- Tested with `scripts/save_state_test.py` (three daily windows unbroken, against one window, the next window's
+  inputs set, a save, and the other two after a load in a new process): bit-identical, every variable, boundary
+  series, results dataset, `.b##` and restart file, on the four small examples, HEC's 2D Bald Eagle with a dam
+  (2-hour windows) and the Saline-Raisin study's plan 01 with water quality off, and in the VM on the SI Nutrient plan and Saline plan 01 with water quality on,
+  `cell_length` "engine" and "channel" (`docs/restart-tests.md`, "Saved runs").
+
 ## 0.8.0 (2026-12-12)
 
 - **Series over an update.** `HecRasBmi.set_series(name, inds, times, values)` sets flow boundaries

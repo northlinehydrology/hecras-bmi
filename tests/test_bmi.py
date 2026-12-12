@@ -553,3 +553,69 @@ def test_a_series_on_a_2d_line(make_bmi):
     vol = m.get_value_ptr(B_VOL + "_last_update")[0]
     assert vol == pytest.approx(s.volume, rel=1e-12)
     assert vol == pytest.approx((400 + 2 * 600.123456 + 500) / 2 * 3600, rel=1e-6)
+
+
+# ------------------------------------------------------------------ saved runs
+@pytest.mark.parametrize("name", ["baldeagle-1d", "groundwater", "mixed-stage", "nutrient-si"])
+def test_a_saved_run_continues_bit_identical_in_a_new_process(name, tmp_path):
+    """scripts/save_state_test.py: three daily windows unbroken, against one window, the next window's inputs set (a
+    series, held values), save_state, and load_state in a new process for the other two: every variable, every
+    boundary's series, every dataset of each window's results, each .b## and the restart file the same, bit for
+    bit."""
+    import sys
+    from pathlib import Path
+    from conftest import ENGINE, _plan
+    plan = _plan(name)
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+    from save_state_test import main
+    assert main([str(plan), "--work", str(tmp_path / "work"), "--engine", str(ENGINE)]) == 0
+
+
+def test_save_state_and_load_state_refuse(make_bmi, tmp_path):
+    """load_state takes the model saved, after initialize and before the first update; save_state writes only into
+    an empty folder or one it wrote."""
+    import json
+    m = make_bmi("baldeagle-1d")
+    m.update()
+    m.set_value(QB, np.array([500.0]))
+    saved = m.save_state(tmp_path / "saved")
+    assert sorted(p.name for p in saved.iterdir()) == ["hydraulics", "manifest.json", "values.npz"]
+    assert m.save_state(saved) == saved                     # its own folder: replaced
+    (tmp_path / "other").mkdir()
+    (tmp_path / "other" / "notes.txt").write_text("x")
+    with pytest.raises(FileExistsError, match="isn't empty"):
+        m.save_state(tmp_path / "other")
+    with pytest.raises(RuntimeError, match="before the first update"):
+        m.load_state(saved)
+    with pytest.raises(FileNotFoundError, match="manifest.json"):
+        make_bmi("baldeagle-1d").load_state(tmp_path / "other")
+    with pytest.raises(ValueError, match="time_step 86400.0 saved, 3600.0 here"):
+        make_bmi("baldeagle-1d", time_step=3600.0).load_state(saved)
+    with pytest.raises(ValueError, match="the plan file differs.*the b file differs.*variables or their grids"):
+        make_bmi("mixed-stage").load_state(saved)
+    man = json.loads((saved / "manifest.json").read_text())
+    (saved / "manifest.json").write_text(json.dumps({**man, "format": 99}))
+    with pytest.raises(ValueError, match="format 99"):
+        make_bmi("baldeagle-1d").load_state(saved)
+    (saved / "manifest.json").write_text(json.dumps(man))
+    n = make_bmi("baldeagle-1d")
+    n.load_state(saved)
+    assert n.get_current_time() == 86400.0 and len(n.windows) == 1
+    assert n.get_value_ptr(QB)[0] == pytest.approx(500.0, rel=1e-6)    # held, as the .b## takes it
+    assert n.get_value_ptr(QB)[0] == m.get_value_ptr(QB)[0]
+    assert np.array_equal(n.boundary_series(QB, 0).values, m.boundary_series(QB, 0).values)
+
+
+def test_a_state_saved_before_the_first_update(make_bmi, tmp_path):
+    """Saved at the start, with a series set: the loaded model runs the first window as the saved one would."""
+    a = make_bmi("baldeagle-1d", time_step=7200.0)
+    b = make_bmi("baldeagle-1d", time_step=7200.0)
+    for m in (a,):
+        m.set_series(QB, [0], [0.0, 3600.0, 7200.0], [300.0, 400.0, 350.0])
+    a.save_state(tmp_path / "saved")
+    assert not (tmp_path / "saved" / "hydraulics").exists()
+    b.load_state(tmp_path / "saved")
+    a.update()
+    b.update()
+    assert _same_results(_all_results(a), _all_results(b))
+    assert np.array_equal(a.boundary_series(QB, 0).values, b.boundary_series(QB, 0).values)

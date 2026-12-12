@@ -11,6 +11,8 @@ is RAS's cumulative volume over the window, integrated at every computation step
 
 from __future__ import annotations
 
+import hashlib
+import json
 import os
 import re
 import shutil
@@ -59,6 +61,24 @@ def _columns(ds) -> dict[str, int]:
         return {}
     names = [r if vu.ndim == 1 else r[0] for r in vu]   # (name, unit) rows, or names alone (groundwater)
     return {(n.decode() if isinstance(n, bytes) else str(n)).strip(): i for i, n in enumerate(names)}
+
+
+STATE_FORMAT = 1
+STATE_MANIFEST = "manifest.json"
+STATE_VALUES = "values.npz"
+
+
+def _sha256(path: Path) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def _version() -> str:
+    from . import __version__
+    return __version__
 
 
 def _squash(s: str) -> str:
@@ -163,6 +183,7 @@ class HecRasBmi(Bmi):
             raise ValueError(f"{plan_hdf.name}: expected a preprocessed plan named <project>.p##.tmp.hdf")
         self.project, self.plan = m.group(1), m.group(2)
         src = plan_hdf.parent
+        self._plan_hdf, self._src = plan_hdf, src
         engine_path = cfg.get("engine") or os.environ.get("HECRAS_ENGINE")
         if not engine_path:
             raise ValueError("no HEC-RAS engine: set engine in the TOML or HECRAS_ENGINE")
@@ -247,6 +268,7 @@ class HecRasBmi(Bmi):
                 "hydrodynamics file does not match\"), so water quality isn't run on one (docs/water-quality.md, "
                 "\"Plans with 2D areas\")")
         bc = (base / c["bc"]).resolve() if "bc" in c else src / f"{self.project}.bc{self.plan}"
+        self._wq_bc = bc
         if not bc.exists():
             raise FileNotFoundError(f"{bc}: water quality needs Ras.exe's .bc## for the plan (run the plan once "
                                     "with water quality in Windows HEC-RAS)")
@@ -852,6 +874,171 @@ class HecRasBmi(Bmi):
 
     def get_time_units(self) -> str:
         return "s"
+
+    # ------------------------------------------------------------ saved runs
+    def _identity(self) -> dict:
+        """What a saved run must match to be loaded: the model's files as given (SHA-256, before the wrapper copies
+        or edits any), HEC's engine, the settings that change a result, and the variables and their grids."""
+        files = {"plan": self._plan_hdf, "b": self._src / f"{self.project}.b{self.plan}",
+                 "x": self._src / f"{self.project}.x{self.geom}", "c": self._src / f"{self.project}.c{self.geom}",
+                 "engine": self.engine.path / "RasUnsteady"}
+        settings: dict = {"start": self.start_datetime.isoformat(), "end": self._end, "time_step": self._step,
+                          "threads": self.engine.threads, "water_quality": None}
+        if self._wq is not None:
+            w = self._wq
+            files["bc"] = self._wq_bc
+            if w.kinetics is not None:
+                files["kinetics"] = w.kinetics
+            settings["water_quality"] = {"step": w.step, "cell_length": w.cell_length, "pathways": w.pathways,
+                                         "summary": w.summary, "output_every_step": w.every_step,
+                                         "exe": w.engine.exe}
+        return {"files": {k: _sha256(p) for k, p in files.items() if p.is_file()}, "settings": settings,
+                "variables": {n: [v.grid, v.units, int(v.value.size)] for n, v in self._vars.items()},
+                "grids": [g.ids for g in self._grids]}
+
+    def save_state(self, folder: str | os.PathLike) -> Path:
+        """Save the run where it stands, so ``load_state`` in a new process continues it as this one would go on:
+        every later update's values, files and series bit for bit (docs/restart-tests.md, "Saved runs").
+
+        The folder gets ``manifest.json`` (the model's identity: its files' SHA-256, HEC's engine, the settings and
+        the variables; the time, the windows so far, the held inputs, and the water quality's held inputs and
+        steps), ``values.npz`` (every variable's values as they stand, running totals among them; the held values;
+        series set for the next update; each window's series; the water quality state, float64 as the engine's
+        restart holds it, and the last hydraulic row carried into the next window), the hydraulic restart file
+        HEC-RAS wrote at the last update's end (``hydraulics/``), and with water quality the last window's output
+        files (``wq/``), so ``wq_series`` and the rest read the last window after a load. A folder save_state
+        wrote before is replaced; any other folder must be empty or not exist. Returns the folder."""
+        self._check_open()
+        folder = Path(folder).resolve()
+        if folder.exists():
+            if any(folder.iterdir()) and not (folder / STATE_MANIFEST).is_file():
+                raise FileExistsError(f"save_state: {folder} isn't empty and isn't a saved state")
+            shutil.rmtree(folder)
+        folder.mkdir(parents=True)
+        arrays: dict[str, np.ndarray] = {f"var.{k}": v.value for k, v in self._vars.items()}
+        arrays.update({f"held.{k}": v for k, v in self._held.items()})
+        if self._rain_depth is not None:
+            arrays["rain_held"] = self._rain_held
+        pending = []
+        for name, by in self._pending.items():
+            for i, (ts, vs) in by.items():
+                arrays[f"pending.{len(pending)}.times"], arrays[f"pending.{len(pending)}.values"] = ts, vs
+                pending.append([name, int(i)])
+        windows = []
+        for k, w in enumerate(self.windows):
+            series = {name: len(pts) for name, pts in w.get("series", {}).items()}
+            for name, pts in w.get("series", {}).items():
+                for i, (t, v) in enumerate(pts):
+                    arrays[f"window.{k}.{name}.{i}.times"], arrays[f"window.{k}.{name}.{i}.values"] = t, v
+            windows.append({**{x: (str(y) if isinstance(y, Path) else y) for x, y in w.items() if x != "series"},
+                            "start": w["start"].isoformat(), "end": w["end"].isoformat(), "series": series})
+        if self._restart is not None:
+            (folder / "hydraulics").mkdir()
+            shutil.copy2(self.run_dir / self._restart, folder / "hydraulics" / self._restart)
+        wq = None
+        if self._wq is not None:
+            w = self._wq
+            if w.state is not None:
+                arrays["wq.state"] = w.state
+            arrays["wq.held_bnd"] = w.held_bnd
+            last = sorted(w._last_row)
+            for j, key in enumerate(last):
+                arrays[f"wq.last_row.{j}"] = w._last_row[key]
+            files = [p.name for p in (w.output, w.binary, w.messages) if self.windows and p.is_file()]
+            if files:
+                (folder / "wq").mkdir()
+                for name in files:
+                    shutil.copy2(w.folder / name, folder / "wq" / name)
+            wq = {"held_met": [[k, m, v] for (k, m), v in w.held_met.items()],
+                  "held_lat": {label: [[d, q] for d, q in pts] for label, pts in w.held_lat.items()},
+                  "steps": [list(s) for s in w.steps], "last_row": last, "files": files,
+                  "state": w.state is not None}
+        manifest = {"format": STATE_FORMAT, "hecras_bmi": _version(), "model": self._identity(),
+                    "time": self._t, "restart": self._restart, "windows": windows, "pending": pending,
+                    "water_quality": wq}
+        np.savez(folder / STATE_VALUES, **arrays)
+        (folder / STATE_MANIFEST).write_text(json.dumps(manifest, indent=1) + "\n")
+        return folder
+
+    def load_state(self, folder: str | os.PathLike) -> None:
+        """Continue a run that ``save_state`` saved, in this freshly initialized model: after ``initialize``, before
+        the first update. The model must be the one saved: the same plan, ``.b##``, geometry and (with water
+        quality) ``.bc##`` and kinetics files, byte for byte; the same HEC-RAS engine; the same settings
+        (``time_step``, ``threads``, and the water quality's step, ``cell_length``, pathways, summary, output and
+        engine); and the same variables and grids. Anything else is refused, naming what differs."""
+        self._check_open()
+        if self.windows or self._t:
+            raise RuntimeError("load_state: after initialize, before the first update")
+        folder = Path(folder).resolve()
+        mf = folder / STATE_MANIFEST
+        if not mf.is_file():
+            raise FileNotFoundError(f"load_state: no {STATE_MANIFEST} in {folder}")
+        man = json.loads(mf.read_text())
+        if man.get("format") != STATE_FORMAT:
+            raise ValueError(f"load_state: saved state format {man.get('format')}, this hecras-bmi reads "
+                             f"{STATE_FORMAT}")
+        here, saved = self._identity(), man["model"]
+        diff = [f"the {k} file differs from the one saved with" if k in saved["files"] and k in here["files"]
+                else f"the {k} file is {'here only' if k in here['files'] else 'missing here'}"
+                for k in dict.fromkeys([*here["files"], *saved["files"]])
+                if saved["files"].get(k) != here["files"].get(k)]
+        a, b = saved["settings"], here["settings"]
+        for k in dict.fromkeys([*b, *a]):
+            if a.get(k) != b.get(k):
+                if isinstance(a.get(k), dict) and isinstance(b.get(k), dict):
+                    diff += [f"water_quality {j} {a[k].get(j)!r} saved, {b[k].get(j)!r} here"
+                             for j in sorted(set(a[k]) | set(b[k])) if a[k].get(j) != b[k].get(j)]
+                else:
+                    diff.append(f"{k} {a.get(k)!r} saved, {b.get(k)!r} here")
+        if saved["variables"] != here["variables"] or saved["grids"] != here["grids"]:
+            diff.append("the variables or their grids differ")
+        if diff:
+            raise ValueError("load_state: not the model the state was saved from: " + "; ".join(diff))
+        if man["restart"] is not None:
+            shutil.copy2(folder / "hydraulics" / man["restart"], self.run_dir / man["restart"])
+        with np.load(folder / STATE_VALUES) as z:
+            for k, v in self._vars.items():
+                v.value[...] = z[f"var.{k}"]  # in place: pointers from get_value_ptr stay good
+            for k in self._held:
+                self._held[k][...] = z[f"held.{k}"]
+            if self._rain_depth is not None:
+                self._rain_held[...] = z["rain_held"]
+            pending: dict[str, dict[int, tuple[np.ndarray, np.ndarray]]] = {}
+            for j, (name, i) in enumerate(man["pending"]):
+                pending.setdefault(name, {})[int(i)] = (z[f"pending.{j}.times"].copy(), z[f"pending.{j}.values"].copy())
+            windows = []
+            for k, w in enumerate(man["windows"]):
+                series = {name: [(z[f"window.{k}.{name}.{i}.times"].copy(), z[f"window.{k}.{name}.{i}.values"].copy())
+                                 for i in range(n)] for name, n in w["series"].items()}
+                windows.append({**w, "start": datetime.fromisoformat(w["start"]),
+                                "end": datetime.fromisoformat(w["end"]), "series": series,
+                                **{x: Path(w[x]) for x in ("results", "wq_results") if x in w}})
+            wq = man["water_quality"]
+            if self._wq is not None:
+                q = self._wq
+                q.state = z["wq.state"].copy() if wq["state"] else None
+                q.held_bnd[...] = z["wq.held_bnd"]
+                q.held_met = {(int(k), m): float(v) for k, m, v in wq["held_met"]}
+                q.held_lat = {label: [(float(d), float(v)) for d, v in pts] for label, pts in wq["held_lat"].items()}
+                q.steps = [tuple(s) for s in wq["steps"]]
+                q._last_row = {key: z[f"wq.last_row.{j}"].copy() for j, key in enumerate(wq["last_row"])}
+                if wq["files"]:
+                    q.folder.mkdir(parents=True, exist_ok=True)
+                    for name in wq["files"]:
+                        shutil.copy2(folder / "wq" / name, q.folder / name)
+                    kept = windows[-1].get("wq_results")      # the last window's kept files, if gone since
+                    if kept is not None:
+                        start = windows[-1]["start"]
+                        for kind, name in (("hdf", q.output.name), ("output", q.binary.name),
+                                           ("messages", q.messages.name)):
+                            dst = kept.with_name(q.kept_name(start, kind))
+                            if name in wq["files"] and not dst.exists():
+                                dst.parent.mkdir(parents=True, exist_ok=True)
+                                shutil.copy2(folder / "wq" / name, dst)
+        self._t = float(man["time"])
+        self._restart = man["restart"]
+        self._pending = pending
+        self.windows = windows
 
     # ---------------------------------------------------------------- finish
     def finalize(self) -> None:
