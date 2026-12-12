@@ -1,0 +1,40 @@
+Flow Title=Unsteady Nutrient
+Program Version=6.30
+Use Restart= 0 
+Boundary Location=Chester Creek   ,Upstream Reach  ,13.6    ,        ,                ,                ,                ,                                ,                                
+Interval=1DAY
+Flow Hydrograph= 5 
+     .75     .75     .75     .75     .75
+Stage Hydrograph TW Check=0
+DSS Path=
+Use DSS=False
+Use Fixed Start Time=False
+Fixed Start Date/Time=,
+Is Critical Boundary=False
+Critical Boundary Flow=
+Boundary Location=Chester Creek   ,Upstream Reach  ,13.18   ,12.75   ,                ,                ,                ,                                ,                                
+Interval=1DAY
+Uniform Lateral Inflow Hydrograph= 5 
+       1       1       1       1       1
+DSS Path=
+Use DSS=False
+Use Fixed Start Time=False
+Fixed Start Date/Time=,
+Boundary Location=Chester Creek   ,Upstream Reach  ,10.2    ,9.35    ,                ,                ,                ,                                ,                                
+Interval=1DAY
+Uniform Lateral Inflow Hydrograph= 5 
+       1       1       1       1       1
+DSS Path=
+Use DSS=False
+Use Fixed Start Time=False
+Fixed Start Date/Time=,
+Boundary Location=Chester Creek   ,Upstream Reach  ,5.95    ,5.10    ,                ,                ,                ,                                ,                                
+Interval=1DAY
+Uniform Lateral Inflow Hydrograph= 5 
+      -1      -1      -1      -1      -1
+DSS Path=
+Use DSS=False
+Use Fixed Start Time=False
+Fixed Start Date/Time=,
+Boundary Location=Chester Creek   ,Upstream Reach  ,0       ,        ,                ,                ,                ,                                ,                                
+Friction Slope=0.0003,0
