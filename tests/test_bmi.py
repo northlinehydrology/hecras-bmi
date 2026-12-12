@@ -556,6 +556,21 @@ def test_a_series_on_a_2d_line(make_bmi):
 
 
 # ------------------------------------------------------------------ saved runs
+@pytest.mark.parametrize("name", ["baldeagle-1d", "groundwater", "mixed-stage", "nutrient-si"])
+def test_a_saved_run_continues_bit_identical_in_a_new_process(name, tmp_path):
+    """scripts/save_state_test.py: three daily windows unbroken, against one window, the next window's inputs set (a
+    series, held values), save_state, and load_state in a new process for the other two: every variable, every
+    boundary's series, every dataset of each window's results, each .b## and the restart file the same, bit for
+    bit."""
+    import sys
+    from pathlib import Path
+    from conftest import ENGINE, _plan
+    plan = _plan(name)
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+    from save_state_test import main
+    assert main([str(plan), "--work", str(tmp_path / "work"), "--engine", str(ENGINE)]) == 0
+
+
 def test_save_state_and_load_state_refuse(make_bmi, tmp_path):
     """load_state takes the model saved, after initialize and before the first update; save_state writes only into
     an empty folder or one it wrote."""

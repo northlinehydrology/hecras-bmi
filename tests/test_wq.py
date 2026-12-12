@@ -947,3 +947,30 @@ def test_series_through_both_engines(tmp_path):
                              "--cell-length", length, "--work", str(work), "--engine", str(ENGINE)]) == 0
     finally:
         shutil.rmtree(work, ignore_errors=True)
+
+
+def test_a_saved_run_with_water_quality_continues_bit_identical(tmp_path):
+    """scripts/save_state_test.py with water quality on the SI Nutrient plan, cell_length "engine" and "channel": a
+    run saved after a window and loaded in a new process continues bit-identical to the run unbroken. Needs HEC's
+    Linux engine and the Windows water quality engine (HECRAS_BMI_WQ=1); with HECRAS_BMI_SALINE=<study>/data/ras/stage,
+    the Saline-Raisin study's plan 01 too."""
+    import os
+    import shutil
+    import sys
+    if os.environ.get("HECRAS_BMI_WQ") != "1":
+        pytest.skip("needs the Windows water quality engine: set HECRAS_BMI_WQ=1")
+    from conftest import ENGINE
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+    from save_state_test import main
+    cases = [(SI / "WaterQualityExamp.p02.tmp.hdf", "600")]
+    stage = os.environ.get("HECRAS_BMI_SALINE")
+    if stage:
+        cases.append((Path(stage) / "p01" / "Saline.p01.tmp.hdf", "60"))
+    work = Path.home() / ".cache" / "hecras-bmi-save-state-test"   # under the home folder, which the VM shares
+    try:
+        for plan, step in cases:
+            for length in ("engine", "channel"):
+                assert main([str(plan), "--wq", "--step", step, "--cell-length", length, "--work", str(work),
+                             "--engine", str(ENGINE)]) == 0
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
