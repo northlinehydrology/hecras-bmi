@@ -159,6 +159,37 @@ Run the same way (`scripts/linked_test.py`, one window against daily windows):
 FEMA's Brushy Creek BLE model (403,801 cells, the 1% storm, three 6-hour windows) is in `real-models.md`: with the
 rain series timed as the unbroken run sees it, every result is bit-identical to the unbroken run.
 
+## Saved runs (Dec 12, 2026)
+
+`save_state` and `load_state` (0.9.0; README, "Saving and restarting") against the same run unbroken through the BMI,
+with `scripts/save_state_test.py`: three daily windows in one process, against the first window, the second's inputs
+set (the first flow boundary's own series 10% up and down as a series over the window, at the output interval; the
+last flow boundary held at 1.2 times its value; the first stage, gate and groundwater boundary held at their values;
+with water quality, the first temperature boundary held at 15 C), `save_state`, and in a new Python process, in
+another run folder, `initialize`, `load_state` and the other two windows (with water quality, a temperature series
+on the third). Compared with tolerance 0: every variable's values after the load and after each window, every
+boundary's series and volume, every dataset of each window's results (`keep_results`) byte for byte, each `.b##`,
+the restart file at the end, and with water quality the engine's series, hydraulics and continuity summary, every
+dataset of its kept cell output, its binary output and its restart state.
+
+| Model | Water quality | Datasets compared | Result |
+|---|---|---|---|
+| Bald Eagle 1D (`baldeagle-1d`, a gate held) | off | 420 | bit-identical |
+| Groundwater interflow (`groundwater`, an interflow table held) | off | 484 | bit-identical |
+| Mixed flow (`mixed-stage`, a stage held) | off | 252 | bit-identical |
+| SI Nutrient (`nutrient-si`) | off | 292 | bit-identical |
+| Bald Eagle 2D with a dam (`baldeagle-2d`, 2-hour windows, a 2D line's series) | off | 588 | bit-identical |
+| SI Nutrient, 600 s steps, VM | `cell_length` "engine" | 420 | bit-identical |
+| SI Nutrient, 600 s steps, VM | `cell_length` "channel" | 420 | bit-identical |
+| Saline-Raisin plan 01 | off | 312 | bit-identical |
+| Saline-Raisin plan 01, 60 s steps, VM | `cell_length` "engine" | 576 | bit-identical |
+| Saline-Raisin plan 01, 60 s steps, VM | `cell_length` "channel" | 576 | bit-identical |
+
+HEC-RAS's results carry no wall-clock time in their datasets: every dataset, the time stamps among them, was the
+same byte for byte. The hydraulic row the water quality carries into the next window (`_carry_start`) has to be
+saved: loaded without it (a check that the test sees it), the SI Nutrient run's water temperature series in the
+first window after the load differed from the unbroken run's by up to 0.56 C, and the state at its end by 0.003 C.
+
 ## Open questions
 
 - Why a 2D inflow line's per-face split changes on restart, and whether more cores behave as well.

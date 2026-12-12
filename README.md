@@ -142,6 +142,38 @@ p = m.plan_series("boundary_water__volume_flow_rate", 0, 0, 86400)   # the plan'
   hourly hydrograph given as a series bit-identical to the plan run on its own (`docs/hecras-notes.md`, "Series over
   an update").
 
+### Saving and restarting
+
+A run can be saved after any update and continued in another process, as Basin Ledger's runs are when they stop
+and start again:
+
+```python
+m.save_state("saved")       # after an update, and after setting the next update's inputs if wanted
+...
+n = HecRasBmi()
+n.initialize("model.toml")  # the same model: the same files and settings
+n.load_state("saved")       # after initialize, before the first update
+n.update()                  # continues as the saved model would have, bit for bit
+```
+
+- `save_state(folder)` writes `manifest.json` (the model's files by SHA-256: the plan, `.b##`, geometry, the
+  `.bc##` and kinetics with water quality, and HEC's `RasUnsteady`; the settings that change a result; the
+  variables and grids; the time, each window so far and the held inputs), `values.npz` (every variable's values,
+  running totals among them, the held values, series set for the next update, each window's boundary series, the
+  water quality state in float64 as the engine's restart holds it, and the last hydraulic row the water quality
+  carries into the next window), HEC-RAS's restart file from the last update's end, and with water quality the last
+  window's output, so `wq_series` and the rest read the last window after a load. A folder it wrote before is
+  replaced; any other must be empty or not exist.
+- `load_state(folder)` refuses a model that isn't the one saved, naming what differs: another file, engine,
+  start or end, `time_step`, `threads`, the water quality's step, `cell_length`, pathways, summary, output or
+  engine, or other variables. It must come after `initialize` and before the first update.
+- Inputs held with `set_value` stay held, and a series set with `set_series` before saving runs in the next update
+  after loading.
+- Earlier windows' kept files (`keep_results`, `keep_wq`) stay where they were written; initializing a model in the
+  same `run_dir` removes them, so give the loaded run its own `run_dir` to keep reading them. The last window's
+  water quality output is put back.
+- Tested to tolerance 0 against the same run unbroken through the BMI (`docs/restart-tests.md`, "Saved runs").
+
 ### Water temperature
 
 HEC-RAS's 1D water quality (temperature by full energy budget, and nutrients) can run after each window's hydraulics.
@@ -304,7 +336,8 @@ set through the BMI against the study's own plan with it (the study's staged pla
 `scripts/wq_outputs_test.py` runs a plan with the water quality engine's own outputs off and on,
 `scripts/wq_lateral_signs_test.py` tests withdrawals on a lateral, and `scripts/wq_cell_length_test.py` runs a plan
 with `cell_length` "engine" and "channel" and checks the second's volumes (the VM). `scripts/wq_series_test.py` gives flows and temperatures as series through both engines and checks them against
-the same values held (the VM). `tools/wq_cell_length_probe.py`
+the same values held (the VM). `scripts/save_state_test.py` saves a run and loads it in a new process, against the
+same run unbroken (the Linux engine; with `--wq`, the VM). `tools/wq_cell_length_probe.py`
 has Windows HEC-RAS preprocess HEC's Nutrient Example with its lengths and datum changed, to see which length the
 engine takes.
 
