@@ -268,8 +268,11 @@ examples are, staged and preprocessed, in `tests/data/models` (8.4 MB: `baldeagl
 `groundwater`, and `nutrient-si`, an SI plan with every 1D boundary kind but gates, from `tools/si_units_probe.py`);
 the 2D ones are too large to keep here. `scripts/saline_lateral_test.py` runs the Saline-Raisin study's dewatering
 set through the BMI against the study's own plan with it (the study's staged plans, the VM);
-`scripts/wq_outputs_test.py` runs a plan with the water quality engine's own outputs off and on, and
-`scripts/wq_lateral_signs_test.py` tests withdrawals on a lateral (the VM).
+`scripts/wq_outputs_test.py` runs a plan with the water quality engine's own outputs off and on,
+`scripts/wq_lateral_signs_test.py` tests withdrawals on a lateral, and `scripts/wq_cell_length_test.py` runs a plan
+with `cell_length` "engine" and "channel" and checks the second's volumes (the VM). `tools/wq_cell_length_probe.py`
+has Windows HEC-RAS preprocess HEC's Nutrient Example with its lengths and datum changed, to see which length the
+engine takes.
 
 CI runs the tests that need no HEC-RAS on Linux, macOS and Windows, and on Linux, with HEC-RAS 7.0.1's Linux engine
 taken out of HEC's installer (`scripts/extract_linux_engine.py`), the whole suite on the four small examples and
@@ -286,7 +289,8 @@ so each of the tests' initializes preprocesses its geometry, over an hour each u
   (HEC-RAS's Windows programs, natively or in a Parallels VM), `geometry.py` (grids), `units.py`.
 - `tools/`: staging a model (`stage_model.py`; `graft_geometry.py` for a model whose terrain isn't at hand),
   taking one model's files out of a remote zip (`fetch_zip_members.py`), the conformance tests, the water quality
-  test models (`nutrient_unsteady.py`, `bald_eagle_temperature.py`), and the `.b##` and `.bc##` units probe
+  test models (`nutrient_unsteady.py`, `bald_eagle_temperature.py`), the engine's cell length probe
+  (`wq_cell_length_probe.py`), and the `.b##` and `.bc##` units probe
   (`si_units_probe.py`).
 - `scripts/`: the restart tests (`linked_test.py` runs any staged model unbroken and daily through the BMI and
   compares every result series; `rain_probe.py` measures which interval of a rain series each step takes;
