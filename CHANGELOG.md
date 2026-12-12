@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.0 (2026-12-12)
 
 - **Behaviour change for SI plans: the `.b##` is converted at the file.** HEC-RAS 7.0.1 holds every series in the
   `.b##` in U.S. customary units, in an SI plan too: flows in cfs, stages, gate openings and groundwater stages in
