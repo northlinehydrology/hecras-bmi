@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.9.1 (2026-12-12)
 
 - **Correction: below an inline structure the water quality engine reads each cross section's own property table.**
   0.7.0 reported that it read each one's table one node upstream. That was a misreading: HEC-RAS's preprocessor
