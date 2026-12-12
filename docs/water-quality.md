@@ -377,21 +377,53 @@ The water is 0.35 C cooler over the reach on average with the channel lengths, a
 cell's daily mean is 2.1 C. Next to the outfall the dewatering cooling is about the same either way; downstream it
 lasts further with the channel lengths (Dell Rd's mean cooling 0.46 C against 0.24), since the water reaches each
 place in less time and has less time to come back to the weather's temperature. Over the first 3 days alone the
-reach means were 25.04 and 25.09 C. Maple Rd is below the weir, where the property tables are read one node
-upstream either way (below).
+reach means were 25.04 and 25.09 C. Maple Rd is below the weir; the engine reads its own property tables there,
+as everywhere (below).
 
 ## Property tables below a structure (found)
 
-HEC-RAS's preprocessor writes a property table per node (`Geometry/GeomPreprocess/Property Tables/XSEC Info`), an
-inline structure included, and `XSEC Properties` arrays of one entry per cross section that follow the tables'
-order. On the Saline reach, with the Saline River Dam as an inline weir at RS 6480: 128 tables, 127 cross sections;
-`ZSTRT` at RS 6410, the first cross section below the weir, is the weir's table's, and each one after is its upstream
-neighbour's. The engine reads the j-th table for the j-th cross section: its top widths match that at 119 of the 126
-cells (the rest near the bottom of their tables), and each cross section's own table (through
-`NODE2ICS/ICS2NODE`) at 76, the cells above the weir. So below the weir every cross section is read with the table
-one node upstream (at RS 6410 a top width of 7.88 m where its own table gives 9.75 m). The wrapper reports this and
-doesn't change it; `cell_length = "channel"` moves the table the engine reads, as it reads it. Not checked with a
-bridge or culvert.
+The engine reads each cross section's own property table, below an inline structure too. 0.7.0 reported otherwise
+(that below a structure it read each cross section's table one node upstream); that was a misreading of the order in
+which HEC-RAS writes the tables, corrected in 0.9.1 (Dec 12, 2026).
+
+**How HEC-RAS writes them.** The preprocessor writes one table (`Geometry/GeomPreprocess/Property Tables/XSEC Info`)
+per cross section, in the cross sections' order (the order of `Geometry/Cross Sections/Attributes` and of the
+`XSEC Properties` arrays), then one per inline structure; bridges get none. They are not in the order of
+`Node Info` (where a structure sits between its cross sections). Checked by each table's lowest elevation and top
+width against its own cross section's station-elevation points:
+
+| Model (preprocessed by HEC-RAS) | Nodes | Cross sections | Tables | The j-th table is the j-th cross section's | Tables after the cross sections' |
+|---|---|---|---|---|---|
+| Saline-Raisin study, plans 01 and 03 (an inline weir at RS 6480) | 128 | 127 | 128 | all 127 start at its lowest point (within 0.0002 m); the next node's, none | one, starting at 230.62 m: the weir's crest |
+| HEC's Bald Eagle 1D (10 bridges, an inline weir at RS 81500) | 189 | 178 | 179 | all 178 start at its lowest point exactly | one, starting at 657.0 m: the weir's crest |
+| HEC's Mixed Flow (no structures) | 153 | 153 | 153 | all 153 | none |
+
+(On Bald Eagle, 19 tables' top widths differ from the bare station-elevation points: ineffective flow areas and
+levees near bridges, which the tables include. Their lowest elevations are their own.) `tests/test_wq.py` checks
+Bald Eagle's.
+
+**What the engine reads** (`tools/wq_structure_tables_probe.py`). HEC's Nutrient Example made unsteady (18 cross
+sections, a rectangular channel 12.5 m wide), with inline weirs added and the channel widened or narrowed below
+each, so every cross section's own width is known and differs from its upstream neighbour's across a weir. Each
+version edits only the `.g01`; Windows HEC-RAS runs the whole plan (`Ras.exe -c`) and the engine runs on Ras.exe's
+own `.p02.hdf`. A cell's surface area over the engine's length is the mean of its two faces' top widths as the
+engine looked them up:
+
+| Version | Tables (cross sections + weirs) | Cells whose width is the mean of their own cross sections' | ... of the cross sections one node upstream |
+|---|---|---|---|
+| no weir, 12.5 m throughout | 18 | 17 of 17 | (the same) |
+| a weir between RS 7.65 and 6.8; 30 m below it | 19 (18 + 1, last) | 17 of 17 (7.65 - 6.8: 21.25 m; 6.8 - 5.95: 30.00 m) | 0 (they'd give 12.5 and 21.25 m) |
+| two weirs, between RS 9.35 and 8.5 and RS 4.25 and 3.4; 12.5, 25 and 6 m | 20 (18 + 2, last, in order) | 17 of 17 (9.35 - 8.5: 18.75; 8.5 - 7.65: 25.0; 4.25 - 3.4: 15.5; 3.4 - 2.55: 6.0 m) | 0 |
+
+So a structure doesn't offset the tables, and two don't compound. Bridges and culverts write no table here, so
+they can't offset them either (Bald Eagle's 10 bridges; not run through the engine).
+
+**The 0.7.0 misreading.** It took the 128 tables to be one per node in `Node Info` order and mapped each cross
+section to its table through `NODE2ICS/ICS2NODE`. Below the weir that compared each cross section with its
+downstream neighbour's table. The engine's top widths matched the j-th table for the j-th cross section at 119 of
+the 126 cells (the rest near the bottom of their tables), which is each cross section's own; at RS 6410, 7.88 m is
+its own table's top width and 9.75 m is RS 6247's. `cell_length = "channel"` was right as built: it moves the j-th
+table for the j-th cross section, its own. Nothing in the wrapper's results changes.
 
 ## BMI variables
 
@@ -540,8 +572,6 @@ Saline-Raisin study's plan 01 (60 s steps, the dewatering's lateral 18247 to 180
 - **The engine's cell length** is its cross section's `ZSTRT`, not the reach length (above, "Cell length"): its
   volumes and surface areas are scaled by that ratio in every cell. By default the wrapper runs HEC-RAS's files as
   they are; `cell_length = "channel"` corrects it, with the channel length for every cell, overbank flow included.
-- Below an inline structure the engine reads each cross section's property table one node upstream (above); not
-  corrected.
 - Neither HEC-RAS nor the water quality engine caps a withdrawal at the river's flow (above, 2d).
 - The binary output of a plan with storage areas isn't read yet (`channel_water__volume` and the surface area stay
   NaN there, and `wq_hydraulics` raises).

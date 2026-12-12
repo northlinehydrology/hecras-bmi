@@ -719,7 +719,7 @@ def set_cell_lengths(hdf: Path, lay: "Layout") -> np.ndarray:
     flow area and top width at its water surface, and as the cell's length. So every elevation the engine reads
     at the cell's upstream cross section moves by the same amount, d = length - ``ZSTRT``: its ``XSEC
     Properties`` elevations, the elevation column of the property table it reads there (the j-th for the j-th
-    cross section, as the engine reads them) and its water surface at every row. Its depths, areas and widths stay
+    cross section, its own) and its water surface at every row. Its depths, areas and widths stay
     as the engine had them (to single precision), and its cell volume and surface area become the mean of the two
     faces' flow areas and top widths times the channel length (tested on HEC's Nutrient Example and the
     Saline-Raisin study's reach: docs/water-quality.md). Nothing else in the file changes. Never use it on a plan HDF that
@@ -741,8 +741,8 @@ def set_cell_lengths(hdf: Path, lay: "Layout") -> np.ndarray:
         info, val = h[XSEC_TABLES]["XSEC Info"][:], h[XSEC_TABLES]["XSEC Value"][:]
         if len(info) < len(d):
             raise ValueError(f"{hdf}: {len(info)} property tables for {len(d)} cross sections")
-        # the engine takes the j-th table for the j-th cross section, also where HEC-RAS writes a table for an
-        # inline structure too (one per node): docs/water-quality.md, "Property tables below a structure"
+        # the j-th table is the j-th cross section's own, as the engine reads it; HEC-RAS writes an inline
+        # structure's table after the cross sections': docs/water-quality.md, "Property tables below a structure"
         for j, row in enumerate(info[:len(d)]):
             s, n = int(row[0]), int(row[1])
             val[s:s + n, 0] = (val[s:s + n, 0].astype(np.float64) + d[j]).astype(val.dtype)

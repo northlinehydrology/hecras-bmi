@@ -312,8 +312,8 @@ this way ran bit-identical to the one the study staged by hand (`docs/staging.md
 - Water quality: Windows only (natively, or a Parallels VM from macOS); SI-unit 1D models only so far (a plan with 2D
   areas is refused: HEC-RAS 7.0.1's engine stops on one); a fixed step under the Courant limit; temperature is the
   only constituent offered as a variable. HEC-RAS 7.0.1's engine sizes each cell by its cross section's `ZSTRT`, not
-  its length (reported; `cell_length = "channel"` corrects it, off by default), and below an inline structure it
-  reads each cross section's property table one node upstream (reported, not corrected). Neither engine caps a withdrawal at the river's flow. Restarted, temperature is within
+  its length (reported; `cell_length = "channel"` corrects it, off by default). Below an inline structure it reads
+  each cross section's own property table (0.7.0 reported otherwise; corrected in 0.9.1). Neither engine caps a withdrawal at the river's flow. Restarted, temperature is within
   1e-5 deg C of the unbroken run at each window's end: the engine takes initial conditions as 8-character text.
 
 ## Tests

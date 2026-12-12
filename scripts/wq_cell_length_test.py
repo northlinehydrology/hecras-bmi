@@ -59,8 +59,8 @@ def geometry_volumes(plan: Path, results: Path, lay: WQ.Layout, start: datetime,
                      length: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     """Each cell's mean face flow area and top width, at the window's water surfaces in the property tables, times
     ``length``: (volume, surface area) at ``secs`` (seconds from the plan's start; each must be a results row).
-    The j-th cross section's table is the j-th, as the engine reads them (below an inline structure that is the
-    table one node upstream: docs/water-quality.md)."""
+    The j-th cross section's table is the j-th, its own, as the engine reads them (an inline structure's table comes
+    after the cross sections': docs/water-quality.md)."""
     with h5py.File(plan) as h:
         at = WQ._xs_index(h)
         info, val = h[WQ.XSEC_TABLES]["XSEC Info"][:], h[WQ.XSEC_TABLES]["XSEC Value"][:].astype(float)
