@@ -1,5 +1,38 @@
 # Changelog
 
+## Unreleased
+
+- **Behaviour change for SI plans: the `.b##` is converted at the file.** HEC-RAS 7.0.1 holds every series in the
+  `.b##` in U.S. customary units, in an SI plan too: flows in cfs, stages, gate openings and groundwater stages in
+  feet (Ras.exe writes 1 m3/s as `35.31467` and 1631 m as `5351.05`, and the engine reads them so;
+  `docs/hecras-notes.md`, "Units in the `.b##`", found with `tools/si_units_probe.py`). 0.4.0 and earlier wrote and
+  read the `.b##` in the plan's units, so in an SI plan a flow set through `boundary_water__volume_flow_rate` reached
+  HEC-RAS 35.3147 times too small, a stage or gate opening 3.28 times too small, and the inputs and
+  `boundary_water__volume` read back from the plan's own series were as many times too large. Now inputs and outputs
+  are m3/s and m in SI and U.S. plans alike. A caller that corrected for this on an SI plan must stop: with 0.5.0 the
+  correction would be applied twice. U.S. customary plans are unchanged.
+- **A groundwater stage in an SI plan reaches HEC-RAS as set.** Ras.exe 7.0.1 copies an SI plan's groundwater stage
+  into the `.b##` without converting it, and the engine reads it as feet (the probe's 1641 m water table as 500.18 m).
+  A stage set through `groundwater_interflow_water_table__elevation` is now written in feet; the plan's own stages
+  are read as the engine takes them (500.18 m), and the README says so.
+- **With water quality, a flow set on a lateral inflow is written into the `.bc##` too.** HEC-RAS's water quality
+  engine takes a lateral's water from the `.bc##`'s own lateral series, not from the hydraulics (found by Basin Ledger
+  on the Saline-Raisin study's reach: a dewatering set in the `.b##` alone left the reach within 0.04 C of the
+  baseline, against 2.5 C cooler with the flow in the `.bc##` too). Each window's `.bc##` now holds the flow as the
+  hydraulics take it, in m3/s, with its sign, and is read back to check (`WqWindows.held_lat`, points in days from
+  the window's start). Point and uniform laterals are matched to their `.bc##` series by name
+  (`wq.lateral_label`); an upstream inflow has none (the engine takes it from the hydraulics). At `initialize`,
+  each lateral's `.bc##` series is checked against its `.b##` series within 1%, and a lateral set through the BMI
+  with no `.bc##` series is refused. On the study's reach, its dewatering set on plan 01's empty lateral through the
+  BMI now runs bit-identical, hour by hour at all 126 cells over 3 days, to the study's plan 03 with the same flow in
+  its unsteady flow file (`scripts/saline_lateral_test.py`), 1.79 C cooler in the cell below than plan 01's own.
+- Tests: `tests/data/models/nutrient-si`, an SI plan with an upstream inflow, uniform and point laterals, a
+  groundwater interflow and a downstream stage (`tools/si_units_probe.py`, run in Windows HEC-RAS 7.0.1 and staged),
+  run through the BMI on HEC's Linux engine and in CSDMS's conformance tests in CI; the `.b##` units for an SI and a
+  U.S. plan; the `.bc##` laterals (layout, matching, sign, series, read-back); `HECRAS_BMI_SALINE=<study stage>`
+  runs the Saline test.
+- `plan.Boundary` has `si` and `hdf_si` (SI per unit of its series and of its plan-HDF copy); `plan.B_UNITS`.
+
 ## 0.4.0 (2026-12-11)
 
 - **Staging a new project** (`hecras_bmi.stage`, command `hecras-bmi-stage`). From a model's own files (a new

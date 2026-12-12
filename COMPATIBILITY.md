@@ -2,12 +2,12 @@
 
 hecras-bmi runs HEC's own Linux engine, unchanged. It relies on the file formats and behavior in
 `docs/hecras-notes.md`: where the engine reads each boundary, how restart files are named and what they carry, and
-which units the results are in. HEC-RAS is closed source, so these are found by experiment for each version. A
+which units the `.b##`, `.bc##` and results are in (7.0.1's `.b##` is U.S. customary in an SI plan too). HEC-RAS is closed source, so these are found by experiment for each version. A
 version is supported only when that has been done and the suite passes on it.
 
 | HEC-RAS | Engine | Status | Tested on |
 |---|---|---|---|
-| 7.0.1 (June 2026) | Linux, from the "with Linux" Windows installer | **In development** | macOS 14 arm64 through Docker (`rockylinux:8`, `linux/amd64`, Rosetta); HEC's Bald Eagle 1D and 2D examples. Linux x86-64 natively in CI (GitHub's ubuntu-latest): Bald Eagle 1D, the mixed-flow stage example and the groundwater interflow example |
+| 7.0.1 (June 2026) | Linux, from the "with Linux" Windows installer | **In development** | macOS 14 arm64 through Docker (`rockylinux:8`, `linux/amd64`, Rosetta); HEC's Bald Eagle 1D and 2D examples, and SI 1D plans (HEC's Nutrient Example made unsteady, the Saline-Raisin study's reach). Linux x86-64 natively in CI (GitHub's ubuntu-latest): Bald Eagle 1D, the mixed-flow stage example, the groundwater interflow example and the SI Nutrient probe |
 | 6.x | Linux download | Not tested | — |
 | 2025 (alpha) | | Not tested: a new solver | — |
 
