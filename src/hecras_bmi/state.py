@@ -6,8 +6,9 @@ Saline-Raisin study's plans, each run in Windows HEC-RAS 7.0.1 with two end date
 
 - the end itself: the plan HDF's ``Simulation End Time`` and ``Time Window``, the ``.b##``'s ``End Date/Time`` and the
   ``.bc##``'s ``Sim End``;
-- the boundary series, which run to the end: the ``.b##``'s series, the plan HDF's series under
-  ``Event Conditions/Unsteady/Boundary Conditions`` (with their ``End Date``) and the ``.bc##``'s series;
+- the boundary series, which run to the end: the ``.b##``'s series (and, with gates, the gate groups' header's
+  count of the longest gate series), the plan HDF's series under ``Event Conditions/Unsteady/Boundary Conditions``
+  (with their ``End Date``) and the ``.bc##``'s series;
 - two attributes Ras.exe writes whenever it processes a plan: ``Event Conditions/Date Processed`` and the plan's
   ``Project Filename`` (the folder it ran in).
 
@@ -78,7 +79,8 @@ def plan_contents(path: Path) -> tuple[str, dict[str, tuple[np.ndarray, np.ndarr
 
 
 def b_contents(path: Path) -> tuple[str, dict[str, tuple[np.ndarray, np.ndarray]]]:
-    """A ``.b##``'s fingerprint (its text without ``End Date/Time`` and the series' count and point lines) and its
+    """A ``.b##``'s fingerprint (its text without ``End Date/Time``, the series' count and point lines and the gate
+    groups' longest count) and its
     series by key, times in seconds from the plan's start (the ``.b##``'s hour 0)."""
     lines = Path(path).read_bytes().decode("latin-1").replace("\r\n", "\n").split("\n")
     drop, series = set(), {}
@@ -90,6 +92,13 @@ def b_contents(path: Path) -> tuple[str, dict[str, tuple[np.ndarray, np.ndarray]
             tokens += _fields(line)
         a = np.array([float(x) for x in tokens[:2 * s.n]], dtype=np.float64).reshape(-1, 2)
         series[s.key] = (a[:, 0] * 3600.0, a[:, 1].copy())
+    for i, line in enumerate(lines[:-1]):
+        if line.startswith("Number of Gate Groups"):
+            # the gate groups' header carries the longest gate series' count, which a later end changes
+            f = lines[i + 1].split()
+            if len(f) > 1 and f[0] != "0":
+                lines[i + 1] = " ".join([f[0], "n", *f[2:]])
+            break
     keep = [l for k, l in enumerate(lines) if k not in drop and not l.strip().startswith("End Date/Time")]
     return hashlib.sha256("\n".join(keep).encode("latin-1")).hexdigest(), series
 

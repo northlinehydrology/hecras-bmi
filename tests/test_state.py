@@ -50,3 +50,15 @@ def test_two_ends_staged_by_ras_exe_differ_only_in_the_end_and_the_series():
         saved = S.over(se, 2 * DAY)
         assert all(S.same_over(saved[k], sl[k], 2 * DAY) is None for k in saved)
     assert (e / f"{N}.p02.tmp.hdf").read_bytes() != (l / f"{N}.p02.tmp.hdf").read_bytes()
+
+
+def test_the_gate_groups_longest_count_is_not_in_the_fingerprint(tmp_path):
+    """The line after ``Number of Gate Groups`` carries the longest gate series' count, which a later end changes;
+    its other fields stay in the fingerprint."""
+    src = (DATA / "baldeagle-1d" / "BaldEagle.b01").read_bytes()
+    assert b"       1     150       1       0" in src
+    fp = S.b_contents(DATA / "baldeagle-1d" / "BaldEagle.b01")[0]
+    for new, same in ((b"       1      73       1       0", True), (b"       1     150       2       0", False)):
+        f = tmp_path / "BaldEagle.b01"
+        f.write_bytes(src.replace(b"       1     150       1       0", new, 1))
+        assert (S.b_contents(f)[0] == fp) is same
