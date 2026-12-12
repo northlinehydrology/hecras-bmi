@@ -302,7 +302,7 @@ geometry HDF and runs the plan in Windows HEC-RAS (`Ras.exe -c`: geometry prepro
 - Moving the whole model to another datum leaves the hydraulics as they were (depth to 0.1 mm) and moves every
   cell's length, volume and surface area with the elevation, and the last cell's temperature at the end by 6.5 C.
 - In every version each cell's volume is the mean of its two faces' flow areas times `ZSTRT` (within 0.02% in the
-  median, 0.5% at most) and its surface area the mean of their top widths times `ZSTRT`, exactly. Over the reach
+  median, 0.51% at most) and its surface area the mean of their top widths times `ZSTRT`, exactly. Over the reach
   the engine holds 28,122 m of cells against 13,600 m of channel.
 - `ZSTRT` is an elevation: `ZMN` (the lowest point) plus the table's first increment, moving metre for metre with
   the datum. The engine also reads it as one: it finds a cross section's flow area and top width at its water
