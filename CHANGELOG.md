@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.7.0 (2026-12-12)
 
 - **Opt-in correction of the water quality engine's cell length.** HEC-RAS 7.0.1's engine takes each cell's length
   as `ZSTRT`, the start elevation of its upstream cross section's property tables, not the distance between its
