@@ -42,10 +42,14 @@ from a driver, and gives back temperature in each water quality cell.
   quality on either gives the same restart, bit for bit.
 - **Ras.exe can't drive it per window.** `Ras.exe -c` deletes the plan's results before it runs, so it can't run
   water quality on hydraulics computed elsewhere; it waits on dialogs (a run hangs, invisible, until killed); and it
-  ignored a water quality start later than the hydraulics' start.
+  ignores the plan's water quality period (`WQ StartDate` to `WQ EndTime`): a later start or an earlier end gives a
+  byte-identical `.bc##` covering the hydraulics' whole period (`evidence/hec-ras-7.0.1/3-wq-start-later`).
 - **Two faults in Ras.exe 7.0.1's `.bc##`**, without which the engine fails on HEC's own example: the line after
-  `Output All Steps` that the engine reads (`Step Increment = 1`) is missing, and for plans older than 7.0
-  `Kinetics Update Freq` is written as 0 (an integer divide by zero). `Bc.fix()` repairs both.
+  `Output All Steps` that the engine reads (`Step Increment = 1`) is missing (the engine stops: "Fatal Error -
+  Opening reading input file"), and `Kinetics Update Freq` is written as 0 (an integer divide by zero, `forrtl:
+  severe (164)`), for every plan we have run, `Program Version` 5.00 to 7.00 (0.10.0 and earlier said "for plans
+  older than 7.0"; that wasn't supported). `Bc.fix()` repairs both. Each fault alone and both, on HEC's steady
+  example as shipped and on the unsteady variant: `evidence/hec-ras-7.0.1/2-bc-faults`.
 - **The `.bc##` format** (text, CRLF): a header (`SI Units`, `Sim Start (days)`, `Sim End (days)`, `Sim
   StartDate`, `Sim StartTime`, `Max time step(sec)`, output and restart settings, transport and dispersion); the
   water quality faces (at cross sections) and cells (between them); for unsteady hydraulics the results file and
@@ -307,6 +311,9 @@ geometry HDF and runs the plan in Windows HEC-RAS (`Ras.exe -c`: geometry prepro
   twice where it reads `XSEC Properties`, and not `SLGCH` or `SLGV`. They also name the cross section attributes'
   `Len Left`, `Len Channel` and `Len Right`, but in 0.6.0 doubling the reach lengths in the plan HDF (`SLGCH`,
   `SLGV`) and in the `.x##` changed nothing in its output, bit for bit.
+
+The probe's inputs, the engine's messages, extracts of the arrays above and a check that asserts them are in
+`evidence/hec-ras-7.0.1/1-cell-length-zstrt`.
 
 Whether HEC intends this isn't known. It bears on the heat budget through
 the time water spends in each cell: depth (volume over surface area) is unchanged, so a cell's heating rate is too,

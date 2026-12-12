@@ -14,7 +14,8 @@ Formats were read from HEC-RAS 7.0.1's own ``.bc##`` files (``tests/data/wq_*``)
 behaviour:
 
 - Ras.exe 7.0.1 leaves out a ``Step Increment`` line after ``Output All Steps`` that the engine reads, and
-  for plans older than 7.0 writes ``Kinetics Update Freq = 0``, which divides by zero. ``fix`` repairs both.
+  writes ``Kinetics Update Freq = 0``, which divides by zero. ``fix`` repairs both
+  (``evidence/hec-ras-7.0.1/2-bc-faults``).
 - Series are (day, value) pairs, a 20-character day (8 decimals) and a 12-character value, four pairs a line;
   days count from ``Sim StartDate``/``Sim StartTime``.
 - The engine writes a restart at the first computation step that starts at or after the requested time, and
