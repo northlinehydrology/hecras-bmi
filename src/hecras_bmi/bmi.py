@@ -26,8 +26,8 @@ from bmipy import Bmi
 
 from . import geometry as G
 from .engine import Engine
-from .plan import (Boundary, Window, boundaries, fmt8, gridded_rain, interval_seconds as _interval_seconds,
-                   patch_b, patch_hdf, rst_name)
+from .plan import (Boundary, Window, b_series, boundaries, fmt8, gridded_rain, hdf_pairs,
+                   interval_seconds as _interval_seconds, patch_b, patch_hdf, rst_name, window_pairs)
 from .units import Units
 from . import wq as WQ
 
@@ -85,6 +85,23 @@ class _Var:
     units: str
     value: np.ndarray         # held in place: get_value_ptr hands it out
     location: str = "node"
+
+
+@dataclass
+class BoundarySeries:
+    """A boundary's series over a span: a flow (m3 s-1) or a water temperature (deg C), at HEC-RAS's points.
+
+    ``times`` are seconds since the plan's start (as ``get_current_time``), ``values`` SI. ``volume`` is a flow's
+    water over ``start`` to ``end`` (m3): the trapezoid of its points, as HEC-RAS interpolates them; None for a
+    temperature."""
+    name: str                 # the input variable
+    id: str                   # the boundary, as object_ids names it
+    start: float
+    end: float
+    times: np.ndarray
+    values: np.ndarray
+    units: str
+    volume: float | None = None
 
 
 class HecRasBmi(Bmi):
@@ -215,6 +232,9 @@ class HecRasBmi(Bmi):
         self._t = 0.0
         self._restart: str | None = None
         self.windows: list[dict] = []
+        # series set for the next update only (set_series): variable -> index -> (s from the update's start, values
+        # in the units of the file the engine reads, as written)
+        self._pending: dict[str, dict[int, tuple[np.ndarray, np.ndarray]]] = {}
         self._define()
         self._open = True
 
@@ -593,23 +613,48 @@ class HecRasBmi(Bmi):
                 if a in self._rain_areas:
                     rain[a] = self._rain_held[off: off + n]
                 off += n
+        for name, by in self._pending.items():
+            for i, (ts, _) in by.items():
+                if abs(ts[-1] - (t1 - t0)) > 1e-6:
+                    raise ValueError(f"set_series({name}, {self.object_ids(self.get_var_grid(name))[i]!r}): the series "
+                                     f"runs {ts[-1]:g} s, the update {t1 - t0:g} s: a series covers the next update, "
+                                     "from now to its end")
+        if self._wq is not None and (t1 - t0) % self._wq.step:
+            raise ValueError(f"update_until: window {t1 - t0} s isn't a whole number of water quality steps "
+                             f"({self._wq.step} s)")
+        sb, sh, lat = {}, {}, {}
+        for i, (ts, vs) in self._pending.get(INPUT_FLOW, {}).items():
+            b = self._bnd["flow"][i]
+            if b.b_header:
+                sb[b.b_header] = [(float(x) / 3600, float(v)) for x, v in zip(ts, vs)]
+            if b.hdf_name:
+                f = b.si / b.hdf_si if b.b_header else 1.0
+                sh[b.hdf_name] = [(float(x) / 86400, float(v) * f) for x, v in zip(ts, vs)]
+            if self._wq is not None and i in self._lat_of:
+                lat[self._lat_of[i]] = [(float(x) / 86400, float(v) * b.si) for x, v in zip(ts, vs)]
+        temp = {self._wq_bnd[i]: [(float(x) / 86400, float(v)) for x, v in zip(ts, vs)]
+                for i, (ts, vs) in self._pending.get(WQ_BND_TEMP, {}).items()}
         w = Window(start, end, self.start_datetime, write_restart=True, restart_file=self._restart,
-                   constant_b=cb, constant_hdf=ch, rain=rain)
-        self._bfile.write_text(patch_b(self._b_text, w).replace("\r\n", "\n"))
+                   constant_b=cb, constant_hdf=ch, series_b=sb, series_hdf=sh, rain=rain)
+        b_text = patch_b(self._b_text, w).replace("\r\n", "\n")
+        self._bfile.write_text(b_text)
         shutil.copy2(self._source, self._tmp)
         patch_hdf(self._tmp, w, source=self._source)
+        written = self._written_flows(b_text)
+        self._check_series(sb, sh, written)
         seconds = self.engine.run(self.run_dir, self.project, self.plan, self.geom)
-        self._read(t0, t1, end)
+        self._read(t0, t1, end, written)
         window_wq = None
         if self._wq is not None:
-            if (t1 - t0) % self._wq.step:
-                raise ValueError(f"update_until: window {t1 - t0} s isn't a whole number of water quality steps "
-                                 f"({self._wq.step} s)")
             t = time.time()
-            self._read_wq(self._wq.run(start, end, self._tmp, self.run_dir / f"{self.project}.c{self.geom}"), end)
+            self._read_wq(self._wq.run(start, end, self._tmp, self.run_dir / f"{self.project}.c{self.geom}",
+                                       series_lat=lat, series_bnd=temp), end)
             window_wq = round(time.time() - t, 3)
         self._restart = rst_name(self.project, self.plan, end)
-        window = {"start": start, "end": end, "seconds": round(seconds, 3)}
+        window = {"start": start, "end": end, "seconds": round(seconds, 3), "series": {INPUT_FLOW: written}}
+        if self._wq is not None and self._wq_bnd:
+            window["series"][WQ_BND_TEMP] = self._written_temperatures(t0, t1)
+        self._pending = {}
         if window_wq is not None:
             window["wq_seconds"] = window_wq
             if self._wq.keep is not None:
@@ -622,7 +667,51 @@ class HecRasBmi(Bmi):
         self.windows.append(window)
         self._t = t1
 
-    def _read(self, t0: float, t1: float, end: datetime) -> None:
+    def _written_flows(self, b_text: str) -> list[tuple[np.ndarray, np.ndarray]]:
+        """Each flow boundary's series in the window's files as written: (hours from the window's start, values in
+        the units the engine reads), from the .b## or, for a 2D line, the plan HDF."""
+        bs = b_series(b_text)
+        out = []
+        for b in self._bnd.get("flow", []):
+            pts = bs[b.b_header] if b.b_header else [(d * 24, q) for d, q in hdf_pairs(self._tmp, b.hdf_name)]
+            out.append((np.array([h for h, _ in pts]), np.array([q for _, q in pts])))
+        return out
+
+    def _check_series(self, sb: dict, sh: dict, written: list[tuple[np.ndarray, np.ndarray]]) -> None:
+        """Each series set reads back from the window's files as set: the .b##'s hours to its eight characters and
+        its values as set; a 2D line's series, and a 1D boundary's plan-HDF copy, to single precision."""
+        for i in self._pending.get(INPUT_FLOW, {}):
+            b = self._bnd["flow"][i]
+            hs, ms = written[i]
+            if b.b_header:
+                want = sb[b.b_header]
+                ok = len(hs) == len(want) and all(h == float(fmt8(x)) and m == q
+                                                  for h, m, (x, q) in zip(hs, ms, want))
+            else:
+                want = sh[b.hdf_name]
+                ok = len(hs) == len(want) and all(abs(h - x * 24) < 0.5 / 3600 and m == float(np.float32(q))
+                                                  for h, m, (x, q) in zip(hs, ms, want))
+            if b.hdf_name and b.b_header:
+                got, want = hdf_pairs(self._tmp, b.hdf_name), sh[b.hdf_name]
+                ok = ok and len(got) == len(want) and all(abs(d - x) < 0.5 / 86400 and q == float(np.float32(m))
+                                                          for (d, q), (x, m) in zip(got, want))
+            if not ok:
+                raise RuntimeError(f"{b.id}: the series set doesn't read back from the window's files as set")
+
+    def _written_temperatures(self, t0: float, t1: float) -> list[tuple[np.ndarray, np.ndarray]]:
+        """Each temperature boundary's series in the window's .bc## as written, cut to the window: (days from the
+        window's start, deg C), the window's ends interpolated where no point falls on them."""
+        found = {x.label: x for x in self._wq.bc.series()}
+        out = []
+        for k in self._wq_bnd:
+            c, loc = self._wq.layout.boundaries[k]
+            pts = [(d, float(v)) for d, v in found[f"{c} at: {loc}"].pairs(self._wq.bc.lines)]
+            cut = window_pairs(pts, 0.0, (t1 - t0) / 86400)
+            out.append((np.array([d for d, _, _ in cut]), np.array([v for _, v, _ in cut])))
+        return out
+
+    def _read(self, t0: float, t1: float, end: datetime,
+              written: list[tuple[np.ndarray, np.ndarray]] | None = None) -> None:
         u, v = self.units, self._vars
         with h5py.File(self._tmp, "r") as h:
             summary = h.get("Results/Unsteady/Summary")
@@ -684,6 +773,7 @@ class HecRasBmi(Bmi):
             if self._rain_out:
                 self._read_rain(ts, t1 - t0)
         h0, h1 = t0 / 3600, t1 / 3600
+        series = self._pending.get(INPUT_FLOW, {})
         for kind, items in self._bnd.items():
             held = self._held[kind]
             v[_KINDS[kind][0]].value[:] = [(q if not np.isnan(q) else b.value_at(h1)) * b.si
@@ -691,6 +781,10 @@ class HecRasBmi(Bmi):
             if kind == "flow":
                 vol = np.array([(q * (h1 - h0) if not np.isnan(q) else b.volume(h0, h1)) * 3600 * b.si
                                 for b, q in zip(items, held)])
+                for i in series:      # a series: its points as written, the value at the end and their trapezoid
+                    hs, ms = written[i]
+                    v[INPUT_FLOW].value[i] = ms[-1] * items[i].si
+                    vol[i] = float(np.sum((ms[1:] + ms[:-1]) / 2 * np.diff(hs))) * 3600 * items[i].si
                 v["boundary_water__volume" + LAST_UPDATE].value[:] = vol
                 v["boundary_water__volume"].value[:] += vol
 
@@ -858,6 +952,7 @@ class HecRasBmi(Bmi):
         Each replaces the plan's own series over the window. HEC-RAS takes values as written in its files (eight
         characters in the .b file, single precision in the plan HDF, the .bc##'s twelve-character fields); reading
         a variable back gives that value. A water quality input set to NaN goes back to the plan's own series.
+        ``set_series`` gives a flow or a boundary temperature as points over the next update instead.
         """
         self._check_open()
         if name not in self.get_input_var_names():
@@ -898,6 +993,135 @@ class HecRasBmi(Bmi):
                 self._set_lateral(int(i), model * b.si)
             self._held[kind][i] = model
             self._vars[name].value[i] = model * b.si
+
+    # ---------------------------------------------------------------- series
+    def set_series(self, name: str, inds, times, values) -> None:
+        """Set boundaries to a series over the next update only: (time, value) points, HEC-RAS interpolating
+        linearly between them.
+
+        - ``name``: ``boundary_water__volume_flow_rate`` (m3 s-1; a negative flow on a lateral inflow only, as with
+          ``set_value``) or, with ``[water_quality]``, ``boundary_water__temperature`` (deg C).
+        - ``inds``: the boundaries, indexes into the variable's grid.
+        - ``times``: seconds from now (``get_current_time``), from 0 to the next update's end, increasing, each on the
+          plan's output interval (``Base Output Interval``): HEC-RAS's water quality engine reads an upstream end's
+          flow from the hydraulics' output, so a series with points between outputs would reach it smoothed.
+        - ``values``: one row per index (``[index, time]``), or one row for all; finite.
+
+        A flow is written into the .b## (cfs, eight characters, hours from the window's start) or, for a 2D line, the
+        plan HDF (single precision), as ``set_value`` writes a constant; with ``[water_quality]`` a lateral's series
+        goes into the .bc##'s lateral series too, and a temperature into the boundary's .bc## series (twelve
+        characters, days). Each window's files are read back for it. The update must run exactly the series' span
+        (``update()`` a ``time_step``, ``update_until`` its time), or it stops. After that update the boundary goes
+        back to the value ``set_value`` holds, or its own series. ``boundary_water__volume_last_update`` is the
+        trapezoid of the points as written; ``boundary_series`` gives them."""
+        self._check_open()
+        if name not in (INPUT_FLOW, WQ_BND_TEMP) or name not in self._vars:
+            have = [n for n in (INPUT_FLOW, WQ_BND_TEMP) if n in self._vars]
+            raise KeyError(f"{name!r} can't take a series; these can: {have}")
+        inds = np.atleast_1d(np.asarray(inds, dtype=int))
+        n = self._vars[name].value.size
+        if inds.ndim != 1 or np.any(inds < 0) or np.any(inds >= n) or len(set(inds.tolist())) != inds.size:
+            raise IndexError(f"{name}: indexes {inds.tolist()} must be distinct and in 0..{n - 1}")
+        t = np.asarray(times, dtype=np.float64)
+        if t.ndim != 1 or t.size < 2 or not np.all(np.isfinite(t)) or t[0] != 0 or np.any(np.diff(t) <= 0):
+            raise ValueError(f"{name}: times must be seconds from now, at least two, starting at 0 and increasing")
+        oi = self._output_interval
+        k = t / oi
+        off = np.abs(k - np.round(k)) > 1e-9
+        if np.any(off):
+            raise ValueError(
+                f"{name}: points at {t[off][:3].tolist()} s from now fall between the plan's outputs (every {oi:g} s). "
+                "HEC-RAS's water quality engine reads an upstream end's flow from the hydraulics' output, so a series "
+                "finer than the output interval would reach it smoothed: give points on the output interval (for a "
+                "hydrograph from another model, a plan whose output interval divides that model's step)")
+        t = np.round(k) * oi
+        if self._t + t[-1] > self._end + 1e-6:
+            raise ValueError(f"{name}: the series runs to {self._t + t[-1]:g} s, past the plan's end, {self._end:g} s")
+        v = np.asarray(values, dtype=np.float64)
+        if v.ndim == 1:
+            v = np.broadcast_to(v, (inds.size, t.size))
+        if v.shape != (inds.size, t.size):
+            raise ValueError(f"{name}: values have shape {v.shape}, not ({inds.size} indexes, {t.size} times)")
+        if not np.all(np.isfinite(v)):
+            raise ValueError(f"{name}: values must be finite (to keep a boundary's own series, leave it unset)")
+        pend = self._pending.setdefault(name, {})
+        if name == WQ_BND_TEMP:
+            for i, row in zip(inds, v):
+                pend[int(i)] = (t, np.array([float(WQ.value12(x)) for x in row]))   # what the .bc holds
+            return
+        for i, row in zip(inds, v):
+            b = self._bnd["flow"][i]
+            if np.any(row < 0) and not b.lateral:
+                raise ValueError(f"{name}: {b.id} is a model's inflow (an upstream end, an internal hydrograph or a "
+                                 f"2D line), not a lateral inflow, and can't take a negative flow ({row.min():g} m3 s-1): "
+                                 "a withdrawal is a negative flow on a point or uniform lateral inflow")
+            if self._wq is not None and int(i) not in self._lat_of and b.lateral:
+                raise ValueError(f"{b.id}: a lateral inflow with no flow series in the .bc##: its water would reach "
+                                 "HEC-RAS's hydraulics and not its water quality")
+        for i, row in zip(inds, v):
+            b = self._bnd["flow"][i]
+            model = row / b.si                       # in the units the engine reads: the .b##'s are U.S. customary
+            model = (np.array([float(fmt8(x)) for x in model]) if b.b_header       # what the .b file holds
+                     else model.astype(np.float32).astype(np.float64))             # what the plan HDF holds
+            pend[int(i)] = (t, model)
+
+    def _series_of(self, name: str, ind: int) -> tuple[str, float, str]:
+        """A boundary's id, SI per unit of its series' values and units, for a series variable."""
+        if name == INPUT_FLOW and name in self._vars:
+            b = self._bnd["flow"][ind]
+            return b.id, b.si, "m3 s-1"
+        if name == WQ_BND_TEMP and name in self._vars:
+            return self.object_ids(self.get_var_grid(name))[ind], 1.0, "deg_C"
+        raise KeyError(f"{name!r} has no series; these do: "
+                       f"{[n for n in (INPUT_FLOW, WQ_BND_TEMP) if n in self._vars]}")
+
+    def boundary_series(self, name: str, ind: int, window: int = -1) -> BoundarySeries:
+        """A boundary's series over an update as HEC-RAS read it: the points written into that window's files.
+
+        ``name`` is ``boundary_water__volume_flow_rate`` (the .b##'s points, or a 2D line's from the plan HDF; any
+        flow boundary, its own series cut to the window, a constant or a series set) or ``boundary_water__temperature``
+        (the .bc##'s points inside the window, its ends interpolated where no point falls on them). ``window``
+        indexes ``self.windows``. Times are seconds since the plan's start, from the window's start to its end; a
+        flow's ``volume`` (m3) is the trapezoid of its points, ``boundary_water__volume_last_update`` for a series
+        set. Times are as the files hold them: the .b##'s hours in eight characters, the .bc##'s days to eight
+        decimals (an hour is 0.04166667 days, 3600.0003 s)."""
+        self._check_open()
+        bid, si, units = self._series_of(name, int(ind))
+        if not self.windows:
+            raise ValueError("no window has run yet: call update() first")
+        w = self.windows[window]
+        t0 = (w["start"] - self.start_datetime).total_seconds()
+        t1 = (w["end"] - self.start_datetime).total_seconds()
+        x, v = w["series"][name][int(ind)]
+        if name == INPUT_FLOW:
+            vol = float(np.sum((v[1:] + v[:-1]) / 2 * np.diff(x))) * 3600 * si
+            return BoundarySeries(name, bid, t0, t1, t0 + x * 3600, v * si, units, vol)
+        return BoundarySeries(name, bid, t0, t1, t0 + x * 86400, v * si, units)
+
+    def plan_series(self, name: str, ind: int, start: float = 0.0, end: float | None = None) -> BoundarySeries:
+        """A boundary's own series in the plan between two times (seconds since the plan's start; default the whole
+        plan): a flow from the .b## (or a 2D line's plan HDF), a temperature from the template .bc##, with the ends
+        interpolated where no point falls on them. A window run on the boundary's own series takes these values (to
+        the files' rounding of an interpolated end). For a caller that builds a series from the boundary's own (a
+        temperature mixed from its own water and water added, say)."""
+        self._check_open()
+        bid, si, units = self._series_of(name, int(ind))
+        end = self._end if end is None else float(end)
+        if not 0 <= start < end:
+            raise ValueError(f"plan_series: start {start:g} s and end {end:g} s: need 0 <= start < end")
+        if name == INPUT_FLOW:
+            pairs = [(h * 3600, q) for h, q in self._bnd["flow"][int(ind)].pairs]
+        else:
+            k = self._wq_bnd[int(ind)]
+            c, loc = self._wq.layout.boundaries[k]
+            s = next(x for x in self._wq.template.series() if x.label == f"{c} at: {loc}")
+            off = (self._wq.template.start - self.start_datetime).total_seconds()
+            pairs = [(off + d * 86400, float(v)) for d, v in s.pairs(self._wq.template.lines)]
+        cut = window_pairs(pairs, start, end)
+        x = np.array([a for a, _, _ in cut])
+        v = np.array([b for _, b, _ in cut]) * si
+        vol = float(np.sum((v[1:] + v[:-1]) / 2 * np.diff(x))) if name == INPUT_FLOW else None
+        return BoundarySeries(name, bid, start, end, x, v, units, vol)
 
     # ----------------------------------------------------------------- grids
     def _grid(self, grid: int) -> _Grid:
