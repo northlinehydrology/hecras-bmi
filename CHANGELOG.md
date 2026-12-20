@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.11.0 (2026-12-20)
 
 - **Water added to 2D cells.** A new input, `cell_water__added_volume_flow_rate` (m3 s-1 per 2D cell, at least 0),
   for plans with gridded rain: each cell's rate over its plan area is added to its rain at every stamp of the window
@@ -12,6 +12,9 @@
   HEC-RAS 7.0.1 (Bald Eagle 2D, plan 06, 6 h, 2 m3 s-1 on 20 cells): HEC-RAS's precipitation on those cells rose by
   the water given (to 7e-8), nowhere else, and the 2D area's volume by that less what infiltration took on them,
   as HEC-RAS's volume accounting has it. Saved and restored with the run.
+- A state saved by 0.10.x for a plan with 2D areas is refused ("the variables or their grids differ"): 2D plans
+  now carry `cell_surface__area`, and with gridded rain the added-water variables. Save it again under 0.11.0. States
+  for plans without 2D areas load as before.
 
 ## 0.10.0 (2026-12-12)
 
