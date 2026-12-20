@@ -60,6 +60,7 @@ class Mesh:
     cell_min_elevation: np.ndarray
     area_x: np.ndarray = field(default_factory=lambda: np.zeros(0))
     area_y: np.ndarray = field(default_factory=lambda: np.zeros(0))
+    cell_area: np.ndarray = field(default_factory=lambda: np.zeros(0))   # each cell's plan area (Cells Surface Area)
 
     @property
     def n_cells(self) -> int:
@@ -98,7 +99,7 @@ def mesh(h: h5py.File, length: float) -> Mesh | None:
         return None
     attrs = g["Attributes"][()]
     areas, ncell, nface = [], [], []
-    nx, ny, en, fn, fe, cx, cy, cz, ax, ay = [], [], [], [], [], [], [], [], [], []
+    nx, ny, en, fn, fe, cx, cy, cz, ax, ay, ca = [], [], [], [], [], [], [], [], [], [], []
     node_off = face_off = 0
     for row in attrs:
         name = _s(row["Name"])
@@ -120,6 +121,7 @@ def mesh(h: h5py.File, length: float) -> Mesh | None:
         cx.append(c[:, 0])
         cy.append(c[:, 1])
         cz.append(a["Cells Minimum Elevation"][:n].astype(np.float64))
+        ca.append(a["Cells Surface Area"][:n].astype(np.float64) if "Cells Surface Area" in a else np.full(n, np.nan))
         ax.append(c[:, 0].mean())
         ay.append(c[:, 1].mean())
         areas.append(name)
@@ -129,7 +131,8 @@ def mesh(h: h5py.File, length: float) -> Mesh | None:
         face_off += len(faces_fp)
     cat = np.concatenate
     return Mesh(areas, ncell, nface, cat(nx) * length, cat(ny) * length, cat(en), fn, fe,
-                cat(cx) * length, cat(cy) * length, cat(cz) * length, np.array(ax) * length, np.array(ay) * length)
+                cat(cx) * length, cat(cy) * length, cat(cz) * length, np.array(ax) * length, np.array(ay) * length,
+                cat(ca) * length * length)
 
 
 def boundary_points(h: h5py.File, ids: list[str], xs: CrossSections | None, length: float,

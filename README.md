@@ -254,6 +254,7 @@ this way ran bit-identical to the one the study staged by hand (`docs/staging.md
 | `cell_water_surface__elevation` | 2D cells (unstructured, on faces) | m | 2D |
 | `cell_water__depth` | 2D cells | m | 2D, water surface less the cell's lowest point |
 | `cell_land_surface__minimum_elevation` | 2D cells | m | 2D, fixed |
+| `cell_surface__area` | 2D cells | m2 | 2D, fixed: each cell's plan area (HEC-RAS's `Cells Surface Area`), the area rain falls on |
 | `face_water_flow__normal_component_of_velocity` | 2D cells (on edges) | m s-1 | 2D, across each cell face |
 | `flow_area_water__volume` | 2D flow areas (points) | m3 | 2D |
 | `storage_area_water_surface__elevation` | storage areas (points) | m | |
@@ -269,7 +270,9 @@ this way ran bit-identical to the one the study staged by hand (`docs/staging.md
 | `groundwater_interflow_water__volume_flow_rate` | groundwater interflows | m3 s-1 | HEC-RAS's Darcy flow; positive from the river or storage area into the ground |
 | `groundwater_interflow_water__volume` (`_last_update`) | groundwater interflows | m3 | the flow integrated over each output interval |
 | `atmosphere_water__precipitation_leq-volume_flux` | 2D cells | m s-1 | **input** and output, plans with gridded rain; NaN keeps a cell's own rain |
-| `cell_water__precipitation_depth` (`_last_update`) | 2D cells | m | rain each cell took, from HEC-RAS's cumulative depths; plans with gridded rain or a precipitation hydrograph on a 2D area |
+| `cell_water__added_volume_flow_rate` | 2D cells | m3 s-1 | **input** and output, plans with gridded rain: water added to each cell (at least 0), written into the gridded rain over the cell's plan area at every stamp of the window, on top of its rain |
+| `cell_water__added_volume` (`_last_update`) | 2D cells | m3 | the water each cell was given, as the plan HDF holds it (single precision) |
+| `cell_water__precipitation_depth` (`_last_update`) | 2D cells | m | rain each cell took, from HEC-RAS's cumulative depths (with any added water); plans with gridded rain or a precipitation hydrograph on a 2D area |
 | `cell_water__infiltration_depth` (`_last_update`) | 2D cells | m | plans with infiltration |
 | `channel_water__temperature` | water quality cells (points) | deg_C | with `[water_quality]` |
 | `channel_water__volume`, `channel_water_surface__area` | water quality cells | m3, m2 | with `[water_quality]`: the water quality engine's own, at the window's end (its cell length is HEC-RAS 7.0.1's `ZSTRT`: `docs/water-quality.md`) |

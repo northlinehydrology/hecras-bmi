@@ -231,6 +231,55 @@ def test_rain_on_cells(make_bmi):
 
 
 @pytest.mark.slow
+def test_added_water_on_cells(make_bmi):
+    """Water added to 2D cells (0.11.0) arrives whole: what each cell was given is what was asked (to single
+    precision), HEC-RAS's precipitation on those cells rises by it and nowhere else, and the 2D area's volume by it
+    less what infiltration took on those cells (checked once against HEC-RAS's volume accounting: Cells Surface Area
+    is the area it uses)."""
+    add = "cell_water__added_volume_flow_rate"
+    got, rain = "cell_water__added_volume_last_update", "cell_water__precipitation_depth_last_update"
+    infil, vol = "cell_water__infiltration_depth_last_update", "flow_area_water__volume"
+    runs = {}
+    for q in (0.0, 2.0):
+        m = make_bmi("baldeagle-2d-rain", time_step=6 * 3600.0)
+        area = np.array(m.get_value_ptr("cell_surface__area"), float)
+        cells = np.argsort(m.get_value_ptr("cell_land_surface__minimum_elevation"))[:20]
+        r = np.zeros(area.size)
+        r[cells] = q
+        m.set_value(add, r)
+        m.update()
+        runs[q] = {k: np.array(m.get_value_ptr(k), float) for k in (got, rain, infil, vol)}
+        assert np.all(m.get_value_ptr(add) == r)
+        # the plan's own rain read back without the added water
+        assert m.get_value_ptr("atmosphere_water__precipitation_leq-volume_flux")[cells] == pytest.approx(
+            runs[q][rain][cells] / 21600 - runs[q][got][cells] / area[cells] / 21600, abs=1e-12)
+    a, b = runs[0.0], runs[2.0]
+    assert a[got].sum() == 0
+    assert b[got][cells] == pytest.approx(np.full(20, 2.0 * 21600), rel=1e-6)
+    assert np.delete(b[got], cells).sum() == 0
+    assert (b[rain] - a[rain])[cells] * area[cells] == pytest.approx(b[got][cells], rel=1e-6)
+    assert np.abs(np.delete(b[rain] - a[rain], cells)).max() < 1e-8
+    taken = ((b[infil] - a[infil]) * area).sum()
+    assert 0 < taken < 0.01 * b[got].sum()
+    assert (b[vol] - a[vol]).sum() == pytest.approx(b[got].sum() - taken, rel=1e-5)
+
+
+def test_added_water_refused(make_bmi):
+    m = make_bmi("baldeagle-2d-rain", time_step=6 * 3600.0)
+    add = "cell_water__added_volume_flow_rate"
+    n = m.get_grid_face_count(m.get_var_grid(add))
+    with pytest.raises(ValueError, match="at least 0"):
+        m.set_value(add, np.full(n, -1.0))
+    with pytest.raises(ValueError, match="at least 0"):
+        m.set_value(add, np.full(n, np.nan))
+
+
+def test_no_added_water_without_gridded_rain(make_bmi):
+    m = make_bmi("baldeagle-2d", time_step=3600.0)
+    assert "cell_water__added_volume_flow_rate" not in m.get_input_var_names()
+
+
+@pytest.mark.slow
 def test_precipitation_hydrograph_plan(make_bmi):
     """FEMA's Brushy Creek BLE model (docs/real-models.md): 403,801 cells, rain as one hyetograph on the 2D area.
     Each cell's rain is reported though it can't be set; the first hour is the hyetograph's first hour."""

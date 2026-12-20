@@ -45,6 +45,9 @@ GW_FLOW = "groundwater_interflow_water__volume_flow_rate"
 GW_VOL = "groundwater_interflow_water__volume"
 RAIN_DEPTH = "cell_water__precipitation_depth"
 INFIL_DEPTH = "cell_water__infiltration_depth"
+INPUT_ADDED = "cell_water__added_volume_flow_rate"
+ADDED_VOL = "cell_water__added_volume"
+CELL_AREA = "cell_surface__area"
 WQ_TEMP = "channel_water__temperature"
 WQ_BND_TEMP = "boundary_water__temperature"
 WQ_VOL = "channel_water__volume"
@@ -248,6 +251,8 @@ class HecRasBmi(Bmi):
                 "Infiltration" in h[f"Geometry/2D Flow Areas/{a}"] for a in self._mesh.areas)
         if self._rain_depth is not None:
             self._rain_held = np.full(self._mesh.n_cells, np.nan)   # depth units per hour
+            self._added_held = np.zeros(self._mesh.n_cells)          # m3 s-1, as given
+            self._added_last = np.zeros(self._mesh.n_cells)          # depth units, as written, last window
         self._wq: WQ.WqWindows | None = None
         if "water_quality" in cfg:
             self._wq = self._wq_setup(cfg["water_quality"], base, src)
@@ -363,6 +368,7 @@ class HecRasBmi(Bmi):
             v["cell_water_surface__elevation"] = _Var(k, "m", nan(me.n_cells), "face")
             v["cell_water__depth"] = _Var(k, "m", nan(me.n_cells), "face")
             v["cell_land_surface__minimum_elevation"] = _Var(k, "m", me.cell_min_elevation.copy(), "face")
+            v[CELL_AREA] = _Var(k, "m2", me.cell_area.copy(), "face")
             v["face_water_flow__normal_component_of_velocity"] = _Var(k, "m s-1", nan(me.n_faces), "edge")
             k = len(g)
             g.append(_Grid("points", list(me.areas), me.area_x, me.area_y))
@@ -406,6 +412,9 @@ class HecRasBmi(Bmi):
             n = self._mesh.n_cells
             if self._rain_depth is not None:
                 v[INPUT_RAIN] = _Var(k, "m s-1", nan(n), "face")
+                v[INPUT_ADDED] = _Var(k, "m3 s-1", np.zeros(n), "face")
+                v[ADDED_VOL] = _Var(k, "m3", np.zeros(n), "face")
+                v[ADDED_VOL + LAST_UPDATE] = _Var(k, "m3", np.zeros(n), "face")
             v[RAIN_DEPTH] = _Var(k, "m", np.zeros(n), "face")
             v[RAIN_DEPTH + LAST_UPDATE] = _Var(k, "m", np.zeros(n), "face")
             if self._infiltration:
@@ -657,12 +666,28 @@ class HecRasBmi(Bmi):
                 lat[self._lat_of[i]] = [(float(x) / 86400, float(v) * b.si) for x, v in zip(ts, vs)]
         temp = {self._wq_bnd[i]: [(float(x) / 86400, float(v)) for x, v in zip(ts, vs)]
                 for i, (ts, vs) in self._pending.get(WQ_BND_TEMP, {}).items()}
+        added = {}
+        if self._rain_depth is not None and np.any(self._added_held > 0):
+            area = self._mesh.cell_area
+            off = 0
+            for a, n in zip(self._mesh.areas, self._mesh.cell_count):
+                q = self._added_held[off: off + n]
+                if np.any(q > 0):
+                    added[a] = q / area[off: off + n] * 3600 / self._rain_depth   # depth units per hour
+                off += n
         w = Window(start, end, self.start_datetime, write_restart=True, restart_file=self._restart,
-                   constant_b=cb, constant_hdf=ch, series_b=sb, series_hdf=sh, rain=rain)
+                   constant_b=cb, constant_hdf=ch, series_b=sb, series_hdf=sh, rain=rain, added=added)
         b_text = patch_b(self._b_text, w).replace("\r\n", "\n")
         self._bfile.write_text(b_text)
         shutil.copy2(self._source, self._tmp)
         patch_hdf(self._tmp, w, source=self._source)
+        if self._rain_depth is not None:
+            self._added_last = np.zeros(self._mesh.n_cells)
+            off = 0
+            for a, n in zip(self._mesh.areas, self._mesh.cell_count):
+                if a in w.added_out:
+                    self._added_last[off: off + n] = w.added_out[a]
+                off += n
         written = self._written_flows(b_text)
         self._check_series(sb, sh, written)
         seconds = self.engine.run(self.run_dir, self.project, self.plan, self.geom)
@@ -854,8 +879,11 @@ class HecRasBmi(Bmi):
         v[RAIN_DEPTH + LAST_UPDATE].value[:] = rain
         v[RAIN_DEPTH].value[:] += rain
         if INPUT_RAIN in v:
+            added = self._added_last * self._rain_depth          # m, as written; in HEC-RAS's precipitation too
+            v[ADDED_VOL + LAST_UPDATE].value[:] = added * self._mesh.cell_area
+            v[ADDED_VOL].value[:] += added * self._mesh.cell_area
             held = self._rain_held * self._rain_depth / 3600
-            v[INPUT_RAIN].value[:] = np.where(np.isnan(held), rain / seconds, held)
+            v[INPUT_RAIN].value[:] = np.where(np.isnan(held), (rain - added) / seconds, held)
         if INFIL_DEPTH in v:
             infil = np.concatenate(infil)
             v[INFIL_DEPTH + LAST_UPDATE].value[:] = infil
@@ -949,6 +977,8 @@ class HecRasBmi(Bmi):
         arrays.update({f"held.{k}": v for k, v in self._held.items()})
         if self._rain_depth is not None:
             arrays["rain_held"] = self._rain_held
+            arrays["added_held"] = self._added_held
+            arrays["added_last"] = self._added_last
         pending = []
         for name, by in self._pending.items():
             for i, (ts, vs) in by.items():
@@ -1067,6 +1097,8 @@ class HecRasBmi(Bmi):
                 self._held[k][...] = z[f"held.{k}"]
             if self._rain_depth is not None:
                 self._rain_held[...] = z["rain_held"]
+                self._added_held[...] = z["added_held"]
+                self._added_last[...] = z["added_last"]
             pending: dict[str, dict[int, tuple[np.ndarray, np.ndarray]]] = {}
             for j, (name, i) in enumerate(man["pending"]):
                 pending.setdefault(name, {})[int(i)] = (z[f"pending.{j}.times"].copy(), z[f"pending.{j}.values"].copy())
@@ -1121,7 +1153,7 @@ class HecRasBmi(Bmi):
 
     def get_input_var_names(self) -> tuple[str, ...]:
         wq = (WQ_BND_TEMP, *(n for n, _, _ in WQ.MET_INPUTS.values()))
-        return tuple(n for n in (INPUT_FLOW, INPUT_STAGE, INPUT_GATE, INPUT_GW, INPUT_RAIN, *wq) if n in self._vars)
+        return tuple(n for n in (INPUT_FLOW, INPUT_STAGE, INPUT_GATE, INPUT_GW, INPUT_RAIN, INPUT_ADDED, *wq) if n in self._vars)
 
     def get_input_item_count(self) -> int:
         return len(self.get_input_var_names())
@@ -1189,6 +1221,12 @@ class HecRasBmi(Bmi):
           computes the flow from it (``groundwater_interflow_water__volume_flow_rate`` and ``..._volume``).
         - ``atmosphere_water__precipitation_leq-volume_flux`` (m s-1, at least 0): rain on each 2D cell, for plans
           with gridded precipitation; NaN gives a cell back the plan's own rain.
+        - ``cell_water__added_volume_flow_rate`` (m3 s-1, at least 0): water added to a 2D cell, for plans with
+          gridded precipitation: carried as extra rain on the cell (the rate over the cell's plan area), on top of
+          its rain, over every stamp of the window; ``cell_water__added_volume`` (and ``_last_update``, m3) is what
+          each cell was given as the plan HDF holds it (single precision). HEC-RAS's precipitation depth includes
+          it; the rain read back from ``atmosphere_water__precipitation_leq-volume_flux`` does not. Infiltration
+          takes from it as from rain.
 
         With ``[water_quality]``:
 
@@ -1219,6 +1257,19 @@ class HecRasBmi(Bmi):
             model = np.where(np.isnan(src), np.nan, (src * 3600 / self._rain_depth).astype(np.float32))
             self._rain_held[inds] = model
             self._vars[name].value[inds] = model * self._rain_depth / 3600
+            return
+        if name == INPUT_ADDED:
+            if not np.all(np.isfinite(src) & (src >= 0)):
+                raise ValueError(f"{name}: added water must be finite and at least 0 m3 s-1")
+            if np.any(src > 0):
+                areas = np.repeat(self._mesh.areas, self._mesh.cell_count)[inds[src > 0]]
+                out = sorted(set(areas) - self._rain_areas)
+                if out:
+                    raise ValueError(f"{name}: 2D area(s) {out} have no gridded rain to carry added water")
+                if not np.all(self._mesh.cell_area[inds[src > 0]] > 0):
+                    raise ValueError(f"{name}: a cell with no plan area can't take added water")
+            self._added_held[inds] = src
+            self._vars[name].value[inds] = src
             return
         if self._wq is not None and (name == WQ_BND_TEMP or name in self._met_names):
             self._set_wq(name, inds, src)

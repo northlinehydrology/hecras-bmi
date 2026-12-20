@@ -279,6 +279,11 @@ class Window:
     # rain held over the window, per 2D area: one rate per cell in the precipitation's depth units per hour,
     # NaN where the plan's own rain stays (gridded precipitation only)
     rain: dict[str, np.ndarray] = field(default_factory=dict)
+    # water added to the rain over the window, per 2D area: one rate per cell in the precipitation's depth units per
+    # hour (0 for none), on top of the cell's rain; ``added_out`` is filled with the depth each cell was given, as
+    # the plan HDF holds it (single precision)
+    added: dict[str, np.ndarray] = field(default_factory=dict)
+    added_out: dict[str, np.ndarray] = field(default_factory=dict)
 
 
 def patch_b(text: str, w: Window) -> str:
@@ -403,7 +408,7 @@ def patch_hdf(path: Path, w: Window, source: Path | None = None) -> None:
                 nd.attrs[k] = v
             nd.attrs["Start Date"] = np.bytes_(ras_date(w.start))
             nd.attrs["End Date"] = np.bytes_(ras_date(w.end))
-        if w.rain:
+        if w.rain or w.added:
             _patch_rain(h, w, (src or h)["Event Conditions/Meteorology/Precipitation"])
     if src:
         src.close()
@@ -437,7 +442,9 @@ def _patch_rain(h: h5py.File, w: Window, src: h5py.Group) -> None:
 
     Each cell keeps the rain HEC-RAS gave it from the raster (the same per-cell values, so a window with nothing
     set runs as before: tested bit-identical), except where ``w.rain`` sets a rate: there every stamp in the
-    window gets rate x its period. Faces take the mean of their real cells. Tested on HEC-RAS 7.0.1: RasUnsteady
+    window gets rate x its period. ``w.added`` adds rate x period to a cell's rain at every stamp in the window
+    (the window must be covered by the plan's stamps), and ``w.added_out`` gets what the cell was given as
+    written. Faces take the mean of their real cells. Tested on HEC-RAS 7.0.1: RasUnsteady
     reads these values from the plan HDF, not the DSS file named beside them.
     """
     p = h["Event Conditions/Meteorology/Precipitation"]
@@ -455,6 +462,20 @@ def _patch_rain(h: h5py.File, w: Window, src: h5py.Group) -> None:
             rate = np.asarray(rate, dtype=np.float64)
             for k in np.where(inside)[0]:
                 per[k] = np.where(np.isnan(rate), per[k], rate * hours[k])
+        add = w.added.get(area)
+        if add is not None:
+            covered = hours[inside].sum()
+            want = (w.end - w.start).total_seconds() / 3600
+            if abs(covered - want) > 1e-6:
+                raise ValueError(f"{area}: the plan's gridded rain covers {covered:g} h of the {want:g} h window, so "
+                                 "water added to its cells would not all arrive")
+            add = np.asarray(add, dtype=np.float64)
+            got = np.zeros(n)
+            for k in np.where(inside)[0]:
+                was = per[k].astype(np.float32)
+                per[k] = per[k] + add * hours[k]
+                got += per[k].astype(np.float32).astype(np.float64) - was.astype(np.float64)
+            w.added_out[area] = got
         a = p["2D Flow Areas"][area]
         for k in ("Cell Info", "Cell Indexes", "Cell Weights", "Face Info", "Face Indexes", "Face Weights"):
             if k in a:
