@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+- **Water added to 2D cells.** A new input, `cell_water__added_volume_flow_rate` (m3 s-1 per 2D cell, at least 0),
+  for plans with gridded rain: each cell's rate over its plan area is added to its rain at every stamp of the window
+  (the plan's stamps must cover the window), so a coupled model can put water onto a 2D cell (Basin Ledger's
+  exchange with MODFLOW 6, its docs/design/ras2d-exchange.md). `cell_water__added_volume` (`_last_update`, m3) is
+  what each cell was given as the plan HDF holds it (single precision); HEC-RAS's precipitation depth includes it,
+  and the rain read back from `atmosphere_water__precipitation_leq-volume_flux` doesn't. Infiltration takes from it
+  as from rain. A new output, `cell_surface__area` (m2), is each cell's plan area (`Cells Surface Area`). Checked on
+  HEC-RAS 7.0.1 (Bald Eagle 2D, plan 06, 6 h, 2 m3 s-1 on 20 cells): HEC-RAS's precipitation on those cells rose by
+  the water given (to 7e-8), nowhere else, and the 2D area's volume by that less what infiltration took on them,
+  as HEC-RAS's volume accounting has it. Saved and restored with the run.
+
 ## 0.10.0 (2026-12-12)
 
 - **A saved run continues under a later end.** `load_state` takes a run saved under a plan in the same plan staged
