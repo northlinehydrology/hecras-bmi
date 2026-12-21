@@ -123,7 +123,7 @@ p = m.plan_series("boundary_water__volume_flow_rate", 0, 0, 86400)   # the plan'
 ```
 
 - `set_series(name, inds, times, values)` takes flows (`boundary_water__volume_flow_rate`, m3 s-1; a negative flow on
-  a lateral inflow only) and, with `[water_quality]`, boundary water temperatures (`boundary_water__temperature`,
+  a lateral inflow or a 2D area's internal line only) and, with `[water_quality]`, boundary water temperatures (`boundary_water__temperature`,
   deg C). `times` are seconds from the current time, from 0 to the next update's end, and every point must fall on
   the plan's output interval (`Base Output Interval`): the water quality engine reads an upstream end's flow, and the
   water through a lateral, from the hydraulics' output, so points between outputs would reach it smoothed. A
@@ -270,6 +270,7 @@ this way ran bit-identical to the one the study staged by hand (`docs/staging.md
 | `groundwater_interflow_water__volume_flow_rate` | groundwater interflows | m3 s-1 | HEC-RAS's Darcy flow; positive from the river or storage area into the ground |
 | `groundwater_interflow_water__volume` (`_last_update`) | groundwater interflows | m3 | the flow integrated over each output interval |
 | `atmosphere_water__precipitation_leq-volume_flux` | 2D cells | m s-1 | **input** and output, plans with gridded rain; NaN keeps a cell's own rain |
+| `internal_line_water__inflow_volume_last_update` | boundaries | m3 | output, plans with an internal 2D line: the water the line's cells took from the area's other cells over the last update (the trapezoid of the inflow through their faces at each output; NaN for other boundaries): the stream's flow where the line lies |
 | `cell_water__added_volume_flow_rate` | 2D cells | m3 s-1 | **input** and output, plans with gridded rain: water added to each cell (at least 0), written into the gridded rain over the cell's plan area at every stamp of the window, on top of its rain |
 | `cell_water__added_volume` (`_last_update`) | 2D cells | m3 | the water each cell was given, as the plan HDF holds it (single precision) |
 | `cell_water__precipitation_depth` (`_last_update`) | 2D cells | m | rain each cell took, from HEC-RAS's cumulative depths (with any added water); plans with gridded rain or a precipitation hydrograph on a 2D area |
@@ -287,7 +288,8 @@ this way ran bit-identical to the one the study staged by hand (`docs/staging.md
   74000`, `Connection/LockhavenTo190`), or HEC-RAS's own boundary name (`2D: BaldEagleCr BCLine: Upstream Inflow`,
   `River: Bald Eagle  Reach: Loc Hav  RS: 138154.4`).
 - **Inputs.** Flow boundaries are upstream and internal flow hydrographs, 2D boundary-line inflows, and point and
-  uniform lateral inflows (a negative flow, a withdrawal, on laterals only); stage boundaries are stage hydrographs; gates are each gate's opening series; groundwater
+  uniform lateral inflows (a negative flow, a withdrawal, on laterals and on a 2D area's internal lines only: see
+  *Withdrawals on a 2D internal line* below); stage boundaries are stage hydrographs; gates are each gate's opening series; groundwater
   interflows are the groundwater stage series HEC-RAS computes the exchange from; rain is each 2D cell's. Setting one
   replaces its series with that value, constant over each following update, until set again. HEC-RAS takes the
   value as written in its files (eight characters in the `.b##`, single precision in the plan HDF), and reading the
