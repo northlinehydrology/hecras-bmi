@@ -15,6 +15,7 @@ Those three are all RasUnsteady reads. The tests look for staged models in $HECR
     baldeagle-2d       BaldEagleCrkMulti2D, plan 03, dam breach off
     baldeagle-1d2d     BaldEagleCrkMulti2D, plan 13, both breaches off
     baldeagle-2d-rain  BaldEagleCrkMulti2D, plan 06 (gridded rain, infiltration), with its Precipitation folder
+    baldeagle-2d-line  BaldEagleCrkMulti2D, plan 06, with three internal lines added by tools/internal_lines.py
     mixed-stage        MixedFlow (1D Unsteady Flow Hydraulics), plan 02
     groundwater        GroundwaterInterac (Applications Guide example 22), plan 01
     brushy-ble         FEMA BLE Turkey Creek-Brushy Creek (San Gabriel 12070205, LBSG_504), plan 05, the 1%
