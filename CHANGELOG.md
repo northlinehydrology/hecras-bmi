@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.12.0 (2026-12-20)
 
 - **Withdrawals on a 2D area's internal line.** A negative `boundary_water__volume_flow_rate` is now taken on an
   internal 2D boundary line (one wholly inside a 2D area), as on a lateral; an upstream end, an internal hydrograph
@@ -15,6 +15,9 @@
   cell to its second; at -50 m3 s-1 on the channel cell its net inflow rose by 46 m3 s-1), the stream's flow where the
   line lies, for a coupled model's limit. `tools/internal_lines.py` adds lines to a project for Windows HEC-RAS to
   build; the new test model is baldeagle-2d-line.
+- A state saved by 0.11.0 for a plan with an internal 2D line is refused ("the variables or their grids differ"):
+  such plans now carry `internal_line_water__inflow_volume_last_update`. Save it again under 0.12.0. Other states load
+  as before.
 
 ## 0.11.0 (2026-12-20)
 
