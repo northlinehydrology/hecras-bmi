@@ -52,11 +52,25 @@ WQ_TEMP = "channel_water__temperature"
 WQ_BND_TEMP = "boundary_water__temperature"
 WQ_VOL = "channel_water__volume"
 WQ_AREA = "channel_water_surface__area"
+LINE_IN = "internal_line_water__inflow_volume"
 
 # boundary kind -> its input variable and units; held values are kept in the model's units as HEC-RAS reads them
 _KINDS = {"flow": (INPUT_FLOW, "m3 s-1"), "stage": (INPUT_STAGE, "m"), "gate": (INPUT_GATE, "m"),
           "groundwater": (INPUT_GW, "m")}
 _DEPTH = {"in": 0.0254, "mm": 0.001, "cm": 0.01, "ft": 0.3048, "m": 1.0}
+DRY_DEPTH = 0.001   # m: a cell this shallow or dry at any computation step is dry (HEC-RAS's dry cells read 0.0)
+SUMMARY = "Results/Unsteady/Output/Output Blocks/Base Output/Summary Output"
+
+
+class DryLineError(RuntimeError):
+    """A window in which an internal 2D line took water and one of its cells went dry: HEC-RAS 7.0.1 books a dry
+    cell's share of the line's flow as taken though it isn't (its volume accounting's error takes the difference),
+    so the window's results overstate the loss. The model isn't advanced: set a smaller flow and update again.
+    ``dry`` maps each such line's boundary index to its dry cells (indexes into the 2D mesh)."""
+
+    def __init__(self, msg: str, dry: dict[int, list[int]]):
+        super().__init__(msg)
+        self.dry = dry
 
 def _columns(ds) -> dict[str, int]:
     """Column index of each variable in a results table, from its Variable_Unit attribute."""
@@ -239,6 +253,7 @@ class HecRasBmi(Bmi):
             self._xs = G.cross_sections(h, self.units.length)
             self._mesh = G.mesh(h, self.units.length)
             self._sa = G.storage_areas(h, self.units.length)
+            self._lines = G.internal_lines(h, self._mesh)
             self._st = G.structures(h, self._xs, self.units.length)
             rain = gridded_rain(h) if self._mesh is not None else None
             self._rain_depth = _DEPTH.get(_attr(rain.attrs, "Units").lower()) if rain is not None else None
@@ -401,6 +416,8 @@ class HecRasBmi(Bmi):
             if kind == "flow":
                 v["boundary_water__volume"] = _Var(k, "m3", np.zeros(n))
                 v["boundary_water__volume" + LAST_UPDATE] = _Var(k, "m3", np.zeros(n))
+                if any(b.hdf_name in self._lines for b in items):
+                    v[LINE_IN + LAST_UPDATE] = _Var(k, "m3", nan(n))
             if kind == "groundwater":
                 v[GW_FLOW] = _Var(k, "m3 s-1", nan(n))
                 v[GW_VOL] = _Var(k, "m3", np.zeros(n))
@@ -691,6 +708,7 @@ class HecRasBmi(Bmi):
         written = self._written_flows(b_text)
         self._check_series(sb, sh, written)
         seconds = self.engine.run(self.run_dir, self.project, self.plan, self.geom)
+        self._check_lines(t0, t1, written)
         self._read(t0, t1, end, written)
         window_wq = None
         if self._wq is not None:
@@ -714,6 +732,40 @@ class HecRasBmi(Bmi):
             window["results"] = kept
         self.windows.append(window)
         self._t = t1
+
+    def _check_lines(self, t0: float, t1: float, written: list[tuple[np.ndarray, np.ndarray]]) -> None:
+        """Refuse the window (``DryLineError``, nothing advanced) if an internal 2D line's flow was negative in it and
+        one of its cells was dry at any computation step (its minimum water surface, from HEC-RAS's summary output,
+        no more than ``DRY_DEPTH`` above the cell's lowest point)."""
+        if not self._lines:
+            return
+        items = self._bnd.get("flow", [])
+        taking = [i for i, b in enumerate(items) if b.hdf_name in self._lines and np.any(written[i][1] < 0)]
+        if not taking:
+            return
+        me = self._mesh
+        with h5py.File(self._tmp, "r") as h:
+            low = np.concatenate([h[f"{SUMMARY}/2D Flow Areas/{a}/Minimum Water Surface"][0, :n].astype(np.float64)
+                                  for a, n in zip(me.areas, me.cell_count)]) * self.units.length
+        dry, said = {}, []
+        for i in taking:
+            line = self._lines[items[i].hdf_name]
+            depth = low[line.cells] - me.cell_min_elevation[line.cells]
+            bad = depth <= DRY_DEPTH
+            if bad.any():
+                dry[i] = line.cells[bad].tolist()
+                said.append(f"{items[i].id}: cell(s) {dry[i]} (share {line.shares[bad].sum():.0%} of its flow)")
+        if dry:
+            raise DryLineError(
+                f"window {t0:g}-{t1:g} s refused, nothing advanced: an internal 2D line took water and a cell it lies "
+                f"on went dry, so HEC-RAS booked water the cell didn't have ({'; '.join(said)}). Set a smaller flow, "
+                "or put the line on cells that stay wet, and update again", dry)
+
+    def internal_line(self, ind: int) -> G.InternalLine | None:
+        """The cells (indexes into the 2D mesh) an internal 2D line lies on and each one's share of its flow, for a
+        flow boundary (an index into ``boundary_water__volume_flow_rate``'s grid); None if it isn't one."""
+        b = self._bnd.get("flow", [])[ind]
+        return self._lines.get(b.hdf_name) if b.hdf_name else None
 
     def _written_flows(self, b_text: str) -> list[tuple[np.ndarray, np.ndarray]]:
         """Each flow boundary's series in the window's files as written: (hours from the window's start, values in
@@ -820,6 +872,8 @@ class HecRasBmi(Bmi):
                         v["structure_tailwater_surface__elevation"].value[i] = row[col["Stage TW"]] * u.length
             if "groundwater" in self._bnd:
                 self._read_groundwater(ts)
+            if LINE_IN + LAST_UPDATE in v:
+                self._read_line_inflow(ts)
             if self._rain_out:
                 self._read_rain(ts, t1 - t0)
         h0, h1 = t0 / 3600, t1 / 3600
@@ -837,6 +891,24 @@ class HecRasBmi(Bmi):
                     vol[i] = float(np.sum((ms[1:] + ms[:-1]) / 2 * np.diff(hs))) * 3600 * items[i].si
                 v["boundary_water__volume" + LAST_UPDATE].value[:] = vol
                 v["boundary_water__volume"].value[:] += vol
+
+    def _read_line_inflow(self, ts: h5py.Group) -> None:
+        """Each internal line's inflow over the window (m3): the water its cells took from the area's other cells, the
+        trapezoid of the inflow through each of their faces at each output time (the stretch's flow where the line
+        lies, for a coupled model's limit on a withdrawal there)."""
+        out = self._vars[LINE_IN + LAST_UPDATE].value
+        secs = ts["Time"][()].astype(np.float64) * 86400
+        for i, b in enumerate(self._bnd["flow"]):
+            line = self._lines.get(b.hdf_name)
+            if line is None:
+                continue
+            ds = ts.get(f"2D Flow Areas/{line.area}/Face Flow")
+            if ds is None:
+                raise RuntimeError(f"{b.id}: the plan writes no 2D face flow, from which a line's inflow is read: turn "
+                                   "on Face Flow in the plan's 2D output (HDF5 Write Parameters) and stage it again")
+            ff = ds[:, line.faces].astype(np.float64) * self.units.flow
+            q = np.clip(ff * line.signs, 0.0, None).sum(axis=1)
+            out[i] = float(np.sum((q[1:] + q[:-1]) / 2 * np.diff(secs)))
 
     def _read_groundwater(self, ts: h5py.Group) -> None:
         """Each interflow's flow at the window's end, and its water over the window: HEC-RAS keeps no cumulative
@@ -1228,6 +1300,12 @@ class HecRasBmi(Bmi):
           it; the rain read back from ``atmosphere_water__precipitation_leq-volume_flux`` does not. Infiltration
           takes from it as from rain.
 
+        A negative ``boundary_water__volume_flow_rate`` (a withdrawal) is taken on a point or uniform lateral inflow
+        or on a 2D area's internal line (``internal_line`` gives its cells), not on an upstream end, an internal
+        hydrograph or a 2D area's outer line. HEC-RAS splits an internal line's flow over its cells by the line's
+        length in each, wet or dry, and books a dry cell's share as taken though it isn't: a window in which a cell
+        of a line taking water goes dry is refused with ``DryLineError`` and not advanced.
+
         With ``[water_quality]``:
 
         - ``boundary_water__temperature`` (deg C): the water temperature at an upstream end or of a lateral inflow
@@ -1282,10 +1360,11 @@ class HecRasBmi(Bmi):
         if kind == "flow":
             for i, q in zip(inds, src):
                 b = self._bnd[kind][i]
-                if q < 0 and not b.lateral:
+                if q < 0 and not (b.lateral or b.hdf_name in self._lines):
                     raise ValueError(f"{name}: {b.id} is a model's inflow (an upstream end, an internal hydrograph or "
-                                     f"a 2D line), not a lateral inflow, and can't take a negative flow ({q:g} m3 s-1): "
-                                     "a withdrawal is a negative flow on a point or uniform lateral inflow")
+                                     f"a 2D area's outer line), not a lateral inflow or internal 2D line, and can't "
+                                     f"take a negative flow ({q:g} m3 s-1): a withdrawal is a negative flow on a point "
+                                     "or uniform lateral inflow, or on a 2D area's internal line")
         for i, q in zip(inds, src):
             b = self._bnd[kind][i]
             model = q / b.si                         # in the units the engine reads: the .b##'s are U.S. customary
@@ -1355,10 +1434,11 @@ class HecRasBmi(Bmi):
             return
         for i, row in zip(inds, v):
             b = self._bnd["flow"][i]
-            if np.any(row < 0) and not b.lateral:
+            if np.any(row < 0) and not (b.lateral or b.hdf_name in self._lines):
                 raise ValueError(f"{name}: {b.id} is a model's inflow (an upstream end, an internal hydrograph or a "
-                                 f"2D line), not a lateral inflow, and can't take a negative flow ({row.min():g} m3 s-1): "
-                                 "a withdrawal is a negative flow on a point or uniform lateral inflow")
+                                 f"2D area's outer line), not a lateral inflow or internal 2D line, and can't take a "
+                                 f"negative flow ({row.min():g} m3 s-1): a withdrawal is a negative flow on a point or "
+                                 "uniform lateral inflow, or on a 2D area's internal line")
             if self._wq is not None and int(i) not in self._lat_of and b.lateral:
                 raise ValueError(f"{b.id}: a lateral inflow with no flow series in the .bc##: its water would reach "
                                  "HEC-RAS's hydraulics and not its water quality")

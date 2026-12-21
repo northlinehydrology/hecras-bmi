@@ -279,6 +279,78 @@ def test_no_added_water_without_gridded_rain(make_bmi):
     assert "cell_water__added_volume_flow_rate" not in m.get_input_var_names()
 
 
+def _line(m, name):
+    ids = m.object_ids(m.get_var_grid(QB))
+    return next(i for i, x in enumerate(ids) if x.endswith(name))
+
+
+def test_internal_lines_and_outer_lines(make_bmi):
+    """baldeagle-2d-line (tools/internal_lines.py): Channel Line lies inside channel cell 17296, Bank Line on a bank
+    cell; the outer lines aren't internal and take no negative flow."""
+    m = make_bmi("baldeagle-2d-line", time_step=2 * 3600.0)
+    ch = m.internal_line(_line(m, "Channel Line"))
+    assert ch.cells.tolist() == [17296] and ch.shares.tolist() == [1.0]
+    assert m.internal_line(_line(m, "Bank Line")) is not None
+    up = _line(m, "Upstream Inflow")
+    assert m.internal_line(up) is None
+    with pytest.raises(ValueError, match="outer line"):
+        m.set_value_at_indices(QB, np.array([up]), np.array([-1.0]))
+    with pytest.raises(ValueError, match="outer line"):
+        m.set_series(QB, [up], [0.0, 7200.0], [-1.0, -1.0])
+
+
+@pytest.mark.slow
+def test_a_withdrawal_on_an_internal_line(make_bmi):
+    """A negative flow on an internal line inside a wet channel cell leaves the 2D area whole: over a window the
+    area's volume falls by exactly the water asked (against a run with the line at zero), as
+    boundary_water__volume_last_update reports it (0.11.0; HEC-RAS 7.0.1, Bald Eagle 2D plan 06, 2 h windows)."""
+    vol, got = {}, {}
+    for q in (0.0, -50.0):
+        m = make_bmi("baldeagle-2d-line", time_step=2 * 3600.0)
+        i = _line(m, "Channel Line")
+        m.update()
+        m.set_value_at_indices(QB, np.array([i]), np.array([q]))
+        m.update()
+        vol[q] = float(np.sum(m.get_value_ptr("flow_area_water__volume")))
+        held = float(m.get_value_ptr(QB)[i])   # the flow as the plan HDF holds it (single precision)
+        assert held == pytest.approx(q, rel=1e-6)
+        assert m.get_value_ptr(B_VOL + "_last_update")[i] == pytest.approx(held * 7200, rel=1e-12)
+        inflow = m.get_value_ptr("internal_line_water__inflow_volume_last_update")
+        assert np.isnan(inflow[_line(m, "Upstream Inflow")])
+        got[q] = float(inflow[i])
+    assert vol[-50.0] - vol[0.0] == pytest.approx(-50.0 * 7200, rel=1e-5)
+    # the river through the line's cell: about 80 m3 s-1 either way; with the withdrawal its neighbours gave the cell
+    # most of the water taken (its own storage the rest)
+    assert got[0.0] / 7200 == pytest.approx(80.0, rel=0.1)
+    assert got[-50.0] > got[0.0]
+
+
+@pytest.mark.slow
+def test_a_dry_internal_line_is_refused_and_not_advanced(make_bmi):
+    """A window in which an internal line takes water and one of its cells goes dry is refused (HEC-RAS would book
+    the dry cell's share as taken) and the model stays where it was: the same window then runs with the flow
+    lowered, from the same restart."""
+    from hecras_bmi import DryLineError
+
+    m = make_bmi("baldeagle-2d-line", time_step=2 * 3600.0)
+    i = _line(m, "Bank Line")
+    m.update()
+    m.set_value_at_indices(QB, np.array([i]), np.array([-5.0]))
+    with pytest.raises(DryLineError, match="Bank Line") as e:
+        m.update()
+    assert list(e.value.dry) == [i]
+    assert m.get_current_time() == 7200.0 and len(m.windows) == 1
+    m.set_value_at_indices(QB, np.array([i]), np.array([0.0]))
+    m.update()
+    assert m.get_current_time() == 14400.0 and len(m.windows) == 2
+    assert m.get_value_ptr(B_VOL + "_last_update")[i] == 0.0
+    plain = make_bmi("baldeagle-2d-line", time_step=2 * 3600.0)
+    plain.update()
+    plain.update()
+    ws = "cell_water_surface__elevation"
+    assert np.array_equal(m.get_value_ptr(ws), plain.get_value_ptr(ws))
+
+
 @pytest.mark.slow
 def test_precipitation_hydrograph_plan(make_bmi):
     """FEMA's Brushy Creek BLE model (docs/real-models.md): 403,801 cells, rain as one hyetograph on the 2D area.

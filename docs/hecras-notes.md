@@ -131,6 +131,30 @@ water through a lateral, from the hydraulics' output rows (`docs/water-quality.m
 interval would reach it smoothed, and its water and heat would differ from the hydraulics'. The hydraulics alone
 would take a finer series; the wrapper refuses it so the two engines see the same hydrograph.
 
+## Withdrawals on a 2D internal line
+
+Checked on HEC-RAS 7.0.1 (Dec 20, 2026; Bald Eagle 2D plan 06 with lines added by `tools/internal_lines.py`, 2 h
+windows, against a run with each line at zero):
+
+- An internal boundary line (wholly inside a 2D area) is written by RAS Mapper, or into the `.g##` text, and Windows
+  HEC-RAS lists its cells in the plan HDF (`Geometry/Boundary Condition Lines/Internal Cells`: each cell and the
+  stations of the line in it). Its flow hydrograph is a plan-HDF series like an outer line's; its output is its flow,
+  stage, and flow per cell (`<line> - Flow per Cell`).
+- HEC-RAS splits the line's flow over its cells by the line's length in each, wet or dry, and reports the whole flow
+  as applied. A negative flow on a line inside one wet channel cell left the area exactly: at -5 and -50 m3 s-1 its
+  volume fell by 36,000 and 360,000 m3 a window, Volume Accounting's error was the control's, and a restart matched
+  the unbroken run bit for bit.
+- A dry cell's share is booked but not taken. A 707 ft line across a channel and its two banks, at -5 m3 s-1: the
+  dry bank cell's 1.25 m3 s-1 (9,000 m3 a window) was reported and booked as outflow; the area lost 26,681 of the
+  36,000 m3 asked, and Volume Accounting's error rose by the difference (9,258 m3). At -50 m3 s-1, 224,417 of
+  360,000 m3, with 110 acre-ft of error. Unlike a negative flow on an outer line (which RAS cuts to what reaches the
+  line, and reports cut), the reported flow isn't cut, so reading it back can't find the shortfall; nor can the
+  10-minute water surfaces (an estimate from them was 30-700% off).
+- So hecras-bmi refuses such a window (`DryLineError`): after the engine runs, each line taking water has its cells'
+  minimum water surface over the window (HEC-RAS's summary output, every computation step) checked against the
+  cells' lowest points; a cell within 1 mm of dry refuses the window, and nothing advances, so the caller can lower
+  the flow and run the same window again.
+
 ## Restart files
 
 - Written at `Time to write IC` hours after the window's start, named `<project>.p##.<DDMMMYYYY> <HHMM>.rst` with

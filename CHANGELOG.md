@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased
+
+- **Withdrawals on a 2D area's internal line.** A negative `boundary_water__volume_flow_rate` is now taken on an
+  internal 2D boundary line (one wholly inside a 2D area), as on a lateral; an upstream end, an internal hydrograph
+  and a 2D area's outer line still refuse one. `internal_line(ind)` gives the line's cells and each one's share of its
+  flow. HEC-RAS 7.0.1 splits the flow over the line's cells by length, wet or dry, and books a dry cell's share as
+  taken though it isn't, so a window in which a cell of a line taking water goes dry (its minimum water surface within
+  1 mm of its lowest point) raises `DryLineError` and doesn't advance: lower the flow and update again. Checked on
+  Bald Eagle 2D plan 06 (docs/hecras-notes.md): a line inside a wet channel cell took exactly what was asked (36,000
+  and 360,000 m3 a 2 h window), with the control's volume accounting error and a bit-identical restart.
+  A new output, `internal_line_water__inflow_volume_last_update` (m3 per flow boundary), is the water an internal
+  line's cells took from the rest of the area over the update, from HEC-RAS's face flows (positive from a face's first
+  cell to its second; at -50 m3 s-1 on the channel cell its net inflow rose by 46 m3 s-1), the stream's flow where the
+  line lies, for a coupled model's limit. `tools/internal_lines.py` adds lines to a project for Windows HEC-RAS to
+  build; the new test model is baldeagle-2d-line.
+
 ## 0.11.0 (2026-12-20)
 
 - **Water added to 2D cells.** A new input, `cell_water__added_volume_flow_rate` (m3 s-1 per 2D cell, at least 0),
