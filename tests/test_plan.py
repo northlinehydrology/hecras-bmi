@@ -7,6 +7,7 @@ oracle_R.b01: the same for day 2, starting from day 1's restart file.
 from datetime import datetime
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 from hecras_bmi.plan import Window, as_unbroken, interval_seconds, patch_b, rst_name, takes_next, window_days
@@ -241,3 +242,38 @@ def test_a_series_replaces_a_plan_hdf_series(tmp_path):
               source=m / "BaldEagle.p01.tmp.hdf")
     got = hdf_pairs(hdf, name)
     assert got == [(float(np.float32(d)), float(np.float32(q))) for d, q in pts]
+
+
+def test_internal_lines_and_their_shares(tmp_path):
+    """An internal line's cells and shares come from Internal Cells: the line's length in each cell over its length,
+    a cell it only touches left out, cells numbered across the mesh's areas; its faces to the rest of the area from
+    the mesh's faces; outer lines aren't internal."""
+    import h5py
+    from hecras_bmi import geometry as G
+
+    f = tmp_path / "lines.hdf"
+    attrs = np.array([(b"Outer", b"B", b"External", 100.0), (b"Inner", b"B", b"Internal", 400.0)],
+                     dtype=[("Name", "S32"), ("SA-2D", "S16"), ("Type", "S16"), ("Length", "<f4")])
+    ic = np.array([(1, 5, 0.0, 100.0), (1, 6, 100.0, 100.0), (1, 7, 100.0, 400.0)],
+                  dtype=[("BC Line ID", "<i4"), ("Cell Index", "<i4"), ("Station Start", "<f4"),
+                         ("Station End", "<f4")])
+    with h5py.File(f, "w") as h:
+        h["Geometry/Boundary Condition Lines/Attributes"] = attrs
+        h["Geometry/Boundary Condition Lines/Internal Cells"] = ic
+        b = h.create_group("Geometry/2D Flow Areas/B")
+        b["Faces Cell Indexes"] = np.array([[4, 5], [5, 7], [7, 8], [9, 7]], np.int32)
+        info = np.zeros((20, 2), np.int32)
+        info[5], info[7] = (0, 2), (2, 3)
+        b["Cells Face and Orientation Info"] = info
+        b["Cells Face and Orientation Values"] = np.array([[0, 1], [1, 1], [1, -1], [2, 1], [3, -1]], np.int32)
+    me = G.Mesh(["A", "B"], [10, 20], [0, 0], *[np.zeros(0)] * 3, [], [], *[np.zeros(0)] * 3)
+    with h5py.File(f) as h:
+        got = G.internal_lines(h, me)
+    assert list(got) == ["2D: B BCLine: Inner"]
+    assert got["2D: B BCLine: Inner"].cells.tolist() == [15, 17]
+    assert got["2D: B BCLine: Inner"].shares.tolist() == [0.25, 0.75]
+    # faces to the area's other cells (not 1, between the line's own cells), signed for a flow into the line's cells
+    assert got["2D: B BCLine: Inner"].faces.tolist() == [0, 2, 3]
+    assert got["2D: B BCLine: Inner"].signs.tolist() == [1.0, -1.0, 1.0]
+    with h5py.File(f) as h:
+        assert G.internal_lines(h, None) == {}

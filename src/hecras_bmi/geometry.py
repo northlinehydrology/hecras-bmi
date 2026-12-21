@@ -135,6 +135,67 @@ def mesh(h: h5py.File, length: float) -> Mesh | None:
                 cat(ca) * length * length)
 
 
+@dataclass
+class InternalLine:
+    """A 2D area's internal boundary line: the mesh's cells it lies on (indexes into ``Mesh``'s cells) and each one's
+    share of the line's flow, the length of the line in it over the line's length (HEC-RAS 7.0.1 splits a line's flow
+    over its cells that way, wet or dry); and the faces between those cells and the rest of the area (indexes into
+    the area's own faces, ascending) with the sign that makes a face's flow an inflow to the line's cells (HEC-RAS's
+    face flow is positive from its first cell to its second, ``Faces Cell Indexes``)."""
+    cells: np.ndarray
+    shares: np.ndarray
+    area: str = ""
+    faces: np.ndarray = field(default_factory=lambda: np.zeros(0, np.int64))
+    signs: np.ndarray = field(default_factory=lambda: np.zeros(0))
+
+
+def internal_lines(h: h5py.File, me: Mesh | None) -> dict[str, InternalLine]:
+    """Each internal boundary line, by its flow hydrograph's name in the plan HDF (``2D: <area> BCLine: <line>``),
+    from ``Geometry/Boundary Condition Lines/Internal Cells``; a cell the line only touches (no length in it) has no
+    share."""
+    g = h.get("Geometry/Boundary Condition Lines")
+    if me is None or g is None or "Internal Cells" not in g or "Attributes" not in g:
+        return {}
+    attrs = g["Attributes"][()]
+    ic = g["Internal Cells"][()]
+    off = dict(zip(me.areas, np.concatenate([[0], np.cumsum(me.cell_count)[:-1]]).astype(np.int64)))
+    out = {}
+    for k, row in enumerate(attrs):
+        if _s(row["Type"]) != "Internal":
+            continue
+        area, name = _s(row["SA-2D"]), _s(row["Name"])
+        mine = ic[ic["BC Line ID"] == k]
+        length = (mine["Station End"] - mine["Station Start"]).astype(np.float64)
+        keep = length > 0
+        if area not in off or not keep.any():
+            continue
+        local = mine["Cell Index"][keep].astype(np.int64)
+        faces, signs = _line_faces(h[f"Geometry/2D Flow Areas/{area}"], local)
+        out[f"2D: {area} BCLine: {name}"] = InternalLine(local + off[area], length[keep] / length[keep].sum(), area,
+                                                         faces, signs)
+    return out
+
+
+def _line_faces(a: h5py.Group, cells: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """The faces between ``cells`` (an area's own cell indexes) and the area's other cells, ascending, and each one's
+    sign for a flow into ``cells``."""
+    if "Faces Cell Indexes" not in a:
+        return np.zeros(0, np.int64), np.zeros(0)
+    fci = a["Faces Cell Indexes"][()]
+    info = a["Cells Face and Orientation Info"][()]
+    vals = a["Cells Face and Orientation Values"][()]
+    mine = set(cells.tolist())
+    found = {}
+    for c in cells:
+        for f in vals[info[c][0]: info[c][0] + info[c][1], 0]:
+            c0, c1 = int(fci[f][0]), int(fci[f][1])
+            if c0 in mine and c1 in mine:
+                continue
+            found[int(f)] = 1.0 if c1 in mine else -1.0
+    faces = np.array(sorted(found), np.int64)
+    return faces, np.array([found[f] for f in faces.tolist()])
+
+
 def boundary_points(h: h5py.File, ids: list[str], xs: CrossSections | None, length: float,
                     sa: "Points | None" = None):
     """A point for each boundary: a 2D boundary line's midpoint, a 1D boundary's cross section (midway between
