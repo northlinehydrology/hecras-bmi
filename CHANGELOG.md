@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.13.0 (unreleased)
+
+- **Renamed: the variables now carry CSDMS Standard Names**, one name for one quantity across Northline's BMI
+  wrappers (swatplus-bmi, hechms-bmi, epaswmm-bmi). 30 of the 45 names change; `docs/standard-names.md` lists each
+  old name and its new one, and 13 names are now on the CSDMS registry. The main patterns: totals over time are
+  `time_integral_of_` the rate, and over the last update `last-update_time_integral_of_` (`boundary_water__volume`
+  is `boundary_water__time_integral_of_volume_flow_rate`, `..._volume_last_update` is
+  `boundary_water__last-update_time_integral_of_volume_flow_rate`); cross sections are the registry's
+  `channel_water...` (`channel_water_x-section__volume_flow_rate`); 2D cells are `model_grid_cell...`; storage areas,
+  flow areas, internal lines and groundwater interflows are hyphenated (`storage-area_water__volume`); added water is
+  `model_grid_cell_water~added__...`; cloud cover is `atmosphere_clouds__area_fraction` and wind
+  `atmosphere_bottom_air_flow__reference_height_speed`. The old names are gone, with no aliases.
+- **The precipitation totals are rain alone.** `atmosphere_water__time_integral_of_precipitation_leq-volume_flux`
+  and its `last-update_` form (formerly `cell_water__precipitation_depth`) included the water added to a 2D cell,
+  because HEC-RAS's precipitation depth does; they now leave it out, as the rain rate read back already did. The
+  added water has its own totals, and the two together are HEC-RAS's precipitation, the value the totals held
+  before.
+- Temperature units are `degC`, as in the other wrappers, not `deg_C` (`channel_water__temperature`,
+  `boundary_water__temperature`, `atmosphere_bottom_air__temperature`).
+- A state saved by 0.12.0 or earlier is refused ("the variables or their grids differ"): the variable names
+  changed. Save it again under 0.13.0.
+
 ## 0.12.0 (2026-12-20)
 
 - **Withdrawals on a 2D area's internal line.** A negative `boundary_water__volume_flow_rate` is now taken on an
