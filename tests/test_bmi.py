@@ -15,14 +15,15 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
+from hecras_bmi.bmi import _last
 from hecras_bmi.units import FT3
 
 DAY = 86400.0
-WS = "cross_section_water_surface__elevation"
-Q = "cross_section_water__volume_flow_rate"
-XS_VOL = "cross_section_water__flow_volume"
+WS = "channel_water_surface__elevation"
+Q = "channel_water_x-section__volume_flow_rate"
+XS_VOL = "channel_water_x-section__time_integral_of_volume_flow_rate"
 QB = "boundary_water__volume_flow_rate"
-B_VOL = "boundary_water__volume"
+B_VOL = "boundary_water__time_integral_of_volume_flow_rate"
 
 
 def test_metadata_1d(make_bmi):
@@ -63,7 +64,7 @@ def test_daily_updates_match_one_window(make_bmi):
     one.update_until(2 * DAY)
     two = make_bmi("baldeagle-1d")
     two.update()
-    day1_vol = two.get_value_ptr(XS_VOL + "_last_update").copy()
+    day1_vol = two.get_value_ptr(_last(XS_VOL)).copy()
     two.update()
     assert two.get_current_time() == one.get_current_time() == 2 * DAY
     assert len(two.windows) == 2
@@ -72,7 +73,7 @@ def test_daily_updates_match_one_window(make_bmi):
     q1 = one.get_value_ptr(Q)
     assert np.abs(two.get_value_ptr(Q) - q1).max() < 0.005 * q1.max()
     # volumes since the start are the sum of each update's, and agree with one window's
-    assert two.get_value_ptr(XS_VOL) == pytest.approx(day1_vol + two.get_value_ptr(XS_VOL + "_last_update"),
+    assert two.get_value_ptr(XS_VOL) == pytest.approx(day1_vol + two.get_value_ptr(_last(XS_VOL)),
                                                       rel=1e-12)
     assert two.get_value_ptr(XS_VOL) == pytest.approx(one.get_value_ptr(XS_VOL), rel=1e-3)
     # the boundary's water is the plan's hydrograph, integrated as HEC-RAS interpolates it
@@ -89,10 +90,10 @@ def test_set_flow_reaches_hec_ras(make_bmi):
     assert taken / FT3 == pytest.approx(35314.67, abs=1e-6)
     for day in (2, 3):                           # held until set again
         m.update()
-        assert m.get_value_ptr(B_VOL + "_last_update")[0] == pytest.approx(taken * DAY, rel=1e-12)
+        assert m.get_value_ptr(_last(B_VOL))[0] == pytest.approx(taken * DAY, rel=1e-12)
         # the upstream cross section carries it (within the first node's own balance)
         assert m.get_value_ptr(Q)[0] == pytest.approx(taken, rel=0.01)
-        assert m.get_value_ptr(XS_VOL + "_last_update")[0] == pytest.approx(taken * DAY, rel=0.01)
+        assert m.get_value_ptr(_last(XS_VOL))[0] == pytest.approx(taken * DAY, rel=0.01)
 
 
 def test_values_are_si(make_bmi):
@@ -102,17 +103,17 @@ def test_values_are_si(make_bmi):
     ws = m.get_value_ptr(WS)
     # Bald Eagle Creek runs about 165-205 m above sea level (540-670 ft)
     assert 150 < ws.min() and ws.max() < 210
-    assert np.isfinite(m.get_value_ptr("cross_section_channel_water_flow__speed")).all()
+    assert np.isfinite(m.get_value_ptr("channel_water_flow__speed")).all()
 
 
 @pytest.mark.slow
 def test_2d_two_hours(make_bmi):
     m = make_bmi("baldeagle-2d", time_step=2 * 3600.0)
-    g = m.get_var_grid("cell_water__depth")
+    g = m.get_var_grid("model_grid_cell_water__depth")
     assert m.get_grid_type(g) == "unstructured"
     assert m.get_grid_face_count(g) == 18066
-    assert m.get_var_location("cell_water__depth") == "face"
-    assert m.get_var_location("face_water_flow__normal_component_of_velocity") == "edge"
+    assert m.get_var_location("model_grid_cell_water__depth") == "face"
+    assert m.get_var_location("model_grid_cell_face_water_flow__normal_component_of_velocity") == "edge"
     n_nodes = m.get_grid_node_count(g)
     face_nodes = m.get_grid_face_nodes(g, np.empty(int(m.get_grid_nodes_per_face(g, np.empty(18066, int)).sum()), int))
     assert 0 <= face_nodes.min() and face_nodes.max() < n_nodes
@@ -122,32 +123,32 @@ def test_2d_two_hours(make_bmi):
     m.update()
     taken = m.get_value_ptr(QB)[0]
     assert taken == pytest.approx(500.0, rel=1e-6)           # single precision in the plan HDF
-    assert m.get_value_ptr(B_VOL + "_last_update")[0] == pytest.approx(taken * 7200, rel=1e-12)
-    depth = m.get_value_ptr("cell_water__depth")
+    assert m.get_value_ptr(_last(B_VOL))[0] == pytest.approx(taken * 7200, rel=1e-12)
+    depth = m.get_value_ptr("model_grid_cell_water__depth")
     assert (depth >= 0).all() and (depth > 0).any()
-    assert np.isfinite(m.get_value_ptr("face_water_flow__normal_component_of_velocity")).all()
-    assert m.get_value_ptr("flow_area_water__volume")[0] > 0
+    assert np.isfinite(m.get_value_ptr("model_grid_cell_face_water_flow__normal_component_of_velocity")).all()
+    assert m.get_value_ptr("flow-area_water__volume")[0] > 0
 
 
 def test_linked_1d_2d(make_bmi):
     """HEC's 'PMF with Multi 2D Areas' plan (breaches off): a 1D river joined to three 2D areas and three storage
     areas by eleven lateral structures, with point and uniform lateral inflows."""
     m = make_bmi("baldeagle-1d2d", time_step=6 * 3600.0)
-    sa = m.get_var_grid("storage_area_water__volume")
+    sa = m.get_var_grid("storage-area_water__volume")
     assert m.object_ids(sa) == ["190", "195", "255"]
     st = m.object_ids(m.get_var_grid("structure_water__volume_flow_rate"))
     assert "Lateral Structures/Bald Eagle Cr. Lock Haven 74000" in st         # river to 2D area 194
     assert "Connection/LockhavenTo190" in st                                   # 2D area to storage area
-    assert m.object_ids(m.get_var_grid("flow_area_water__volume")) == ["193", "194", "LockHaven"]
+    assert m.object_ids(m.get_var_grid("flow-area_water__volume")) == ["193", "194", "LockHaven"]
     ids = m.object_ids(m.get_var_grid(QB))
     assert len(ids) == 8                                                       # upstream, 4 point and 3 uniform laterals
     k = ids.index("River: Bald Eagle Cr.  Reach: Lock Haven  RS: 1 to -897")
     m.set_value_at_indices(QB, np.array([k]), np.array([200.0]))
     m.update()
-    assert m.get_value_ptr(B_VOL + "_last_update")[k] == pytest.approx(m.get_value_ptr(QB)[k] * 6 * 3600, rel=1e-12)
-    for name in ("storage_area_water_surface__elevation", "storage_area_water__volume",
+    assert m.get_value_ptr(_last(B_VOL))[k] == pytest.approx(m.get_value_ptr(QB)[k] * 6 * 3600, rel=1e-12)
+    for name in ("storage-area_water_surface__elevation", "storage-area_water__volume",
                  "structure_water__volume_flow_rate", "structure_headwater_surface__elevation",
-                 "cell_water__depth", "cross_section_water_surface__elevation"):
+                 "model_grid_cell_water__depth", "channel_water_surface__elevation"):
         assert np.isfinite(m.get_value_ptr(name)).all(), name
     # the run folder doesn't fill with HEC-RAS's detailed log (over 100 MB a window for this model)
     assert not any(f.stat().st_size > 50e6 for f in m.run_dir.iterdir())
@@ -197,29 +198,30 @@ def test_gate_opening(make_bmi):
 
 def test_groundwater_interflow(make_bmi):
     m = make_bmi("groundwater", time_step=6 * 3600.0)
-    w, q = "groundwater_interflow_water_table__elevation", "groundwater_interflow_water__volume_flow_rate"
+    w, q = "groundwater-interflow_sat-zone_top__elevation", "groundwater-interflow_water__volume_flow_rate"
     ids = m.object_ids(m.get_var_grid(w))
     assert ids == ["River: Fall River  Reach: Upper Reach  RS: 10.3 to 9.9",
                    "River: Fall River  Reach: Lower Reach  RS: 9.7 to 9.4", "SA: Upper Pond", "SA: Lower Pond"]
     m.update()
-    sa = m.object_ids(m.get_var_grid("storage_area_water_surface__elevation")).index("Upper Pond")
-    pond = m.get_value_ptr("storage_area_water_surface__elevation")[sa]
+    sa = m.object_ids(m.get_var_grid("storage-area_water_surface__elevation")).index("Upper Pond")
+    pond = m.get_value_ptr("storage-area_water_surface__elevation")[sa]
     k = ids.index("SA: Upper Pond")
     # a water table above the pond feeds it: HEC-RAS's sign is positive from the pond into the ground
     m.set_value_at_indices(w, np.array([k]), np.array([pond + 2.0]))
     m.update()
-    assert m.get_value_ptr(q)[k] < 0 and m.get_value_ptr("groundwater_interflow_water__volume_last_update")[k] < 0
+    gv = "groundwater-interflow_water__last-update_time_integral_of_volume_flow_rate"
+    assert m.get_value_ptr(q)[k] < 0 and m.get_value_ptr(gv)[k] < 0
     m.set_value_at_indices(w, np.array([k]), np.array([pond - 2.0]))
     m.update()
-    assert m.get_value_ptr(q)[k] > 0 and m.get_value_ptr("groundwater_interflow_water__volume_last_update")[k] > 0
+    assert m.get_value_ptr(q)[k] > 0 and m.get_value_ptr(gv)[k] > 0
 
 
 @pytest.mark.slow
 def test_rain_on_cells(make_bmi):
     m = make_bmi("baldeagle-2d-rain", time_step=6 * 3600.0)
     r = "atmosphere_water__precipitation_leq-volume_flux"
-    depth = "cell_water__precipitation_depth_last_update"
-    assert m.get_var_grid(r) == m.get_var_grid("cell_water__depth") and m.get_var_location(r) == "face"
+    depth = "atmosphere_water__last-update_time_integral_of_precipitation_leq-volume_flux"
+    assert m.get_var_grid(r) == m.get_var_grid("model_grid_cell_water__depth") and m.get_var_location(r) == "face"
     n = m.get_grid_face_count(m.get_var_grid(r))
     rate = np.full(n, np.nan)
     rate[: n // 2] = 10 / 1000 / 3600            # 10 mm an hour on half the cells; the rest keep the plan's rain
@@ -227,7 +229,8 @@ def test_rain_on_cells(make_bmi):
     m.update()
     assert m.get_value_ptr(depth)[: n // 2] == pytest.approx(np.full(n // 2, 0.06), rel=1e-6)
     assert m.get_value_ptr(depth)[n // 2:].mean() < 0.03
-    assert (m.get_value_ptr("cell_water__infiltration_depth_last_update") <= m.get_value_ptr(depth) + 1e-9).all()
+    infil = m.get_value_ptr("soil_surface_water__last-update_time_integral_of_infiltration_volume_flux")
+    assert (infil <= m.get_value_ptr(depth) + 1e-9).all()
 
 
 @pytest.mark.slow
@@ -236,14 +239,14 @@ def test_added_water_on_cells(make_bmi):
     precision), HEC-RAS's precipitation on those cells rises by it and nowhere else, and the 2D area's volume by it
     less what infiltration took on those cells (checked once against HEC-RAS's volume accounting: Cells Surface Area
     is the area it uses)."""
-    add = "cell_water__added_volume_flow_rate"
-    got, rain = "cell_water__added_volume_last_update", "cell_water__precipitation_depth_last_update"
-    infil, vol = "cell_water__infiltration_depth_last_update", "flow_area_water__volume"
+    add = "model_grid_cell_water~added__volume_flow_rate"
+    got, rain = "model_grid_cell_water~added__last-update_time_integral_of_volume_flow_rate", "atmosphere_water__last-update_time_integral_of_precipitation_leq-volume_flux"
+    infil, vol = "soil_surface_water__last-update_time_integral_of_infiltration_volume_flux", "flow-area_water__volume"
     runs = {}
     for q in (0.0, 2.0):
         m = make_bmi("baldeagle-2d-rain", time_step=6 * 3600.0)
-        area = np.array(m.get_value_ptr("cell_surface__area"), float)
-        cells = np.argsort(m.get_value_ptr("cell_land_surface__minimum_elevation"))[:20]
+        area = np.array(m.get_value_ptr("model_grid_cell__area"), float)
+        cells = np.argsort(m.get_value_ptr("model_grid_cell_land_surface__min_of_elevation"))[:20]
         r = np.zeros(area.size)
         r[cells] = q
         m.set_value(add, r)
@@ -266,7 +269,7 @@ def test_added_water_on_cells(make_bmi):
 
 def test_added_water_refused(make_bmi):
     m = make_bmi("baldeagle-2d-rain", time_step=6 * 3600.0)
-    add = "cell_water__added_volume_flow_rate"
+    add = "model_grid_cell_water~added__volume_flow_rate"
     n = m.get_grid_face_count(m.get_var_grid(add))
     with pytest.raises(ValueError, match="at least 0"):
         m.set_value(add, np.full(n, -1.0))
@@ -276,7 +279,7 @@ def test_added_water_refused(make_bmi):
 
 def test_no_added_water_without_gridded_rain(make_bmi):
     m = make_bmi("baldeagle-2d", time_step=3600.0)
-    assert "cell_water__added_volume_flow_rate" not in m.get_input_var_names()
+    assert "model_grid_cell_water~added__volume_flow_rate" not in m.get_input_var_names()
 
 
 def _line(m, name):
@@ -303,7 +306,8 @@ def test_internal_lines_and_outer_lines(make_bmi):
 def test_a_withdrawal_on_an_internal_line(make_bmi):
     """A negative flow on an internal line inside a wet channel cell leaves the 2D area whole: over a window the
     area's volume falls by exactly the water asked (against a run with the line at zero), as
-    boundary_water__volume_last_update reports it (0.11.0; HEC-RAS 7.0.1, Bald Eagle 2D plan 06, 2 h windows)."""
+    boundary_water__last-update_time_integral_of_volume_flow_rate reports it (0.11.0; HEC-RAS 7.0.1, Bald Eagle 2D
+    plan 06, 2 h windows)."""
     vol, got = {}, {}
     for q in (0.0, -50.0):
         m = make_bmi("baldeagle-2d-line", time_step=2 * 3600.0)
@@ -311,11 +315,11 @@ def test_a_withdrawal_on_an_internal_line(make_bmi):
         m.update()
         m.set_value_at_indices(QB, np.array([i]), np.array([q]))
         m.update()
-        vol[q] = float(np.sum(m.get_value_ptr("flow_area_water__volume")))
+        vol[q] = float(np.sum(m.get_value_ptr("flow-area_water__volume")))
         held = float(m.get_value_ptr(QB)[i])   # the flow as the plan HDF holds it (single precision)
         assert held == pytest.approx(q, rel=1e-6)
-        assert m.get_value_ptr(B_VOL + "_last_update")[i] == pytest.approx(held * 7200, rel=1e-12)
-        inflow = m.get_value_ptr("internal_line_water__inflow_volume_last_update")
+        assert m.get_value_ptr(_last(B_VOL))[i] == pytest.approx(held * 7200, rel=1e-12)
+        inflow = m.get_value_ptr("internal-line_water~incoming__last-update_time_integral_of_volume_flow_rate")
         assert np.isnan(inflow[_line(m, "Upstream Inflow")])
         got[q] = float(inflow[i])
     assert vol[-50.0] - vol[0.0] == pytest.approx(-50.0 * 7200, rel=1e-5)
@@ -343,11 +347,11 @@ def test_a_dry_internal_line_is_refused_and_not_advanced(make_bmi):
     m.set_value_at_indices(QB, np.array([i]), np.array([0.0]))
     m.update()
     assert m.get_current_time() == 14400.0 and len(m.windows) == 2
-    assert m.get_value_ptr(B_VOL + "_last_update")[i] == 0.0
+    assert m.get_value_ptr(_last(B_VOL))[i] == 0.0
     plain = make_bmi("baldeagle-2d-line", time_step=2 * 3600.0)
     plain.update()
     plain.update()
-    ws = "cell_water_surface__elevation"
+    ws = "model_grid_cell_water_surface__elevation"
     assert np.array_equal(m.get_value_ptr(ws), plain.get_value_ptr(ws))
 
 
@@ -359,14 +363,15 @@ def test_precipitation_hydrograph_plan(make_bmi):
 
     m = make_bmi("brushy-ble", time_step=3600.0)
     assert "atmosphere_water__precipitation_leq-volume_flux" not in m.get_input_var_names()
-    assert m.get_grid_face_count(m.get_var_grid("cell_water__depth")) == 403_801
+    assert m.get_grid_face_count(m.get_var_grid("model_grid_cell_water__depth")) == 403_801
     m.update()
     with h5py.File(m._source, "r") as h:
         p = h["Event Conditions/Unsteady/Boundary Conditions/Precipitation Hydrographs/2D: 1207020504"][()]
     want = p[(p[:, 0] > 0) & (p[:, 0] <= 1 / 24 + 1e-9), 1].sum() * 0.0254
-    rain = m.get_value_ptr("cell_water__precipitation_depth_last_update")
+    rain = m.get_value_ptr("atmosphere_water__last-update_time_integral_of_precipitation_leq-volume_flux")
     assert rain == pytest.approx(np.full(rain.size, want), rel=1e-4)
-    assert (m.get_value_ptr("cell_water__infiltration_depth_last_update") <= rain + 1e-9).all()
+    infil = m.get_value_ptr("soil_surface_water__last-update_time_integral_of_infiltration_volume_flux")
+    assert (infil <= rain + 1e-9).all()
 
 
 # ---------------------------------------------------------------- an SI plan (0.5.0: the .b## holds U.S. units)
@@ -396,7 +401,7 @@ def test_si_plan_inputs_are_si(make_bmi):
     assert m.object_ids(m.get_var_grid(QB)) == SI_IDS
     # the plan's own series, as HEC-RAS takes them: 26.486 cfs, 35.31467 cfs, ..., 5351.05 ft
     assert m.get_value_ptr(QB) == pytest.approx([0.75, 1.0, 1.0, -1.0, 0.5], rel=2e-5)
-    stage, gw = "boundary_water_surface__elevation", "groundwater_interflow_water_table__elevation"
+    stage, gw = "boundary_water_surface__elevation", "groundwater-interflow_sat-zone_top__elevation"
     assert m.get_value_ptr(stage)[0] == pytest.approx(1631.0, abs=2e-3)
     # Ras.exe copied the plan's 1641 m groundwater stage into the .b## as 1641, which the engine reads as feet
     assert m.get_value_ptr(gw)[0] == pytest.approx(1641 * 0.3048)
@@ -405,7 +410,7 @@ def test_si_plan_inputs_are_si(make_bmi):
     ids = m.object_ids(m.get_var_grid(WS))
     assert xs["Flow Lateral"][ids.index("Chester Creek/Upstream Reach/8.5")] == pytest.approx(0.5, rel=1e-5)
     assert sv[1] == pytest.approx(1641 * 0.3048, abs=1e-3)         # Stage GW, as the engine took it
-    assert m.get_value_ptr(B_VOL + "_last_update")[4] == pytest.approx(0.5 * DAY, rel=1e-5)
+    assert m.get_value_ptr(_last(B_VOL))[4] == pytest.approx(0.5 * DAY, rel=1e-5)
 
     m.set_value(QB, np.array([0.8, 2.0, 1.0, -0.5, 0.0429644]))
     m.set_value(stage, np.array([1631.5]))
@@ -418,12 +423,12 @@ def test_si_plan_inputs_are_si(make_bmi):
     xs, sv = _results(m)
     k = {i: ids.index(f"Chester Creek/Upstream Reach/{i}") for i in ("13.18", "8.5")}
     assert xs["Flow Lateral"][k["8.5"]] == pytest.approx(held[4], rel=1e-5)
-    assert m.get_value_ptr(B_VOL + "_last_update") == pytest.approx(held * DAY, rel=1e-12)
+    assert m.get_value_ptr(_last(B_VOL)) == pytest.approx(held * DAY, rel=1e-12)
     assert m.get_value_ptr(WS)[-1] == pytest.approx(m.get_value_ptr(stage)[0], abs=1e-4)
     assert m.get_value_ptr(stage)[0] == pytest.approx(1631.5, abs=2e-3)
     assert sv[1] == pytest.approx(1641.0, abs=1e-3)
     # a water table above the river feeds it (HEC-RAS's sign: positive into the ground)
-    assert m.get_value_ptr("groundwater_interflow_water__volume_flow_rate")[0] < 0
+    assert m.get_value_ptr("groundwater-interflow_water__volume_flow_rate")[0] < 0
     assert m.get_value_ptr(Q)[0] == pytest.approx(held[0], rel=1e-4)
 
 
@@ -484,7 +489,7 @@ def test_negative_flow_only_on_laterals(make_bmi):
     xs, _ = _results(m)
     xids = m.object_ids(m.get_var_grid(WS))
     assert xs["Flow Lateral"][xids.index("Chester Creek/Upstream Reach/8.5")] == pytest.approx(-0.0429644, rel=1e-5)
-    assert m.get_value_ptr(B_VOL + "_last_update")[4] == pytest.approx(-0.0429644 * DAY, rel=1e-5)
+    assert m.get_value_ptr(_last(B_VOL))[4] == pytest.approx(-0.0429644 * DAY, rel=1e-5)
     assert ids[0].endswith("RS: 13.6")
 
 
@@ -557,11 +562,11 @@ def test_series_of_the_plans_own_hydrograph_runs_bit_identical(make_bmi):
         ser.update()
         assert (ser.run_dir / "BaldEagle.b01").read_text() == (own.run_dir / "BaldEagle.b01").read_text()
         assert _same_results(_all_results(ser), _all_results(own))
-        assert ser.get_value_ptr(B_VOL + "_last_update")[0] == pytest.approx(
-            own.get_value_ptr(B_VOL + "_last_update")[0], rel=1e-12)
+        assert ser.get_value_ptr(_last(B_VOL))[0] == pytest.approx(
+            own.get_value_ptr(_last(B_VOL))[0], rel=1e-12)
         s = ser.boundary_series(QB, 0)
         assert np.array_equal(s.values, own.boundary_series(QB, 0).values)
-        assert s.volume == ser.get_value_ptr(B_VOL + "_last_update")[0]
+        assert s.volume == ser.get_value_ptr(_last(B_VOL))[0]
         assert ser.get_value_ptr(QB)[0] == own.get_value_ptr(QB)[0] == s.values[-1]
 
 
@@ -578,8 +583,8 @@ def test_a_constant_series_is_the_held_value(make_bmi):
     assert (two.run_dir / "BaldEagle.b01").read_text() == (held.run_dir / "BaldEagle.b01").read_text()
     r = _all_results(held)
     assert _same_results(_all_results(two), r) and _same_results(_all_results(hourly), r)
-    vol = held.get_value_ptr(B_VOL + "_last_update")[0]
-    assert two.get_value_ptr(B_VOL + "_last_update")[0] == vol == hourly.get_value_ptr(B_VOL + "_last_update")[0]
+    vol = held.get_value_ptr(_last(B_VOL))[0]
+    assert two.get_value_ptr(_last(B_VOL))[0] == vol == hourly.get_value_ptr(_last(B_VOL))[0]
     assert two.get_value_ptr(QB)[0] == held.get_value_ptr(QB)[0] == hourly.get_value_ptr(QB)[0]
 
 
@@ -605,12 +610,12 @@ def test_a_varying_series_reaches_hec_ras(make_bmi):
     assert s_up.values == pytest.approx(up, rel=2e-6) and s_lat.values == pytest.approx(lat, abs=2e-7)
     assert q == pytest.approx(s_up.values, rel=1e-6)          # HEC-RAS's flow at every output: the series
     assert ql[1:] == pytest.approx(s_lat.values[1:], abs=1e-6)   # (the window's first row has no lateral flow)
-    vol = m.get_value_ptr(B_VOL + "_last_update")
+    vol = m.get_value_ptr(_last(B_VOL))
     trap = lambda s: float(np.sum((s.values[1:] + s.values[:-1]) / 2 * np.diff(s.times)))  # noqa: E731
     assert vol[0] == pytest.approx(trap(s_up), rel=1e-12) and vol[4] == pytest.approx(trap(s_lat), rel=1e-12)
     assert m.get_value_ptr(QB)[[0, 4]] == pytest.approx([s_up.values[-1], s_lat.values[-1]], rel=1e-12)
     m.update()                                               # back to the plan's own: 0.75 and 0.5 m3 s-1
-    assert m.get_value_ptr(B_VOL + "_last_update")[[0, 4]] == pytest.approx([0.75 * DAY, 0.5 * DAY], rel=2e-5)
+    assert m.get_value_ptr(_last(B_VOL))[[0, 4]] == pytest.approx([0.75 * DAY, 0.5 * DAY], rel=2e-5)
     assert len(m.boundary_series(QB, 0).times) == 2
 
 
@@ -640,7 +645,7 @@ def test_series_are_checked(make_bmi):
         m.update()
     assert m.get_current_time() == 0 and not m.windows
     m.update_until(6 * 3600)                                 # the series' span
-    assert m.get_value_ptr(B_VOL + "_last_update")[0] == pytest.approx(6 * 3600.0, rel=1e-6)
+    assert m.get_value_ptr(_last(B_VOL))[0] == pytest.approx(6 * 3600.0, rel=1e-6)
 
 
 def test_series_on_a_lateral_go_into_the_bc_too(tmp_path):
@@ -671,7 +676,7 @@ def test_a_series_on_a_2d_line(make_bmi):
     assert np.array_equal(s.times, t)
     assert s.values == pytest.approx([400.0, 600.123456, 500.0], rel=1e-7)
     assert s.values[1] == pytest.approx(float(np.float32(600.123456 / FT3)) * FT3, rel=1e-12)
-    vol = m.get_value_ptr(B_VOL + "_last_update")[0]
+    vol = m.get_value_ptr(_last(B_VOL))[0]
     assert vol == pytest.approx(s.volume, rel=1e-12)
     assert vol == pytest.approx((400 + 2 * 600.123456 + 500) / 2 * 3600, rel=1e-6)
 

@@ -774,8 +774,8 @@ MET_INPUTS = {
     "Air Temperature": ("atmosphere_bottom_air__temperature", "deg_C", 1.0),
     "Humidity": ("atmosphere_bottom_air_water~vapor__partial_pressure", "Pa", 100.0),
     "Short Wave": ("land_surface_radiation~incoming~shortwave__energy_flux", "W m-2", 1.0),
-    "Cloudiness": ("atmosphere__cloud_cover_fraction", "1", 1.0),
-    "Wind Speed": ("atmosphere_bottom_air_flow__speed", "m s-1", 1.0),
+    "Cloudiness": ("atmosphere_clouds__area_fraction", "1", 1.0),
+    "Wind Speed": ("atmosphere_bottom_air_flow__reference_height_speed", "m s-1", 1.0),
     "Barometric Pressure": ("atmosphere_bottom_air__pressure", "Pa", 100.0),
 }
 TEMPERATURE = "Water Temperature"

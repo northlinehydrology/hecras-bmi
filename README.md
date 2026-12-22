@@ -83,8 +83,8 @@ m.initialize("model.toml")
 while m.get_current_time() < m.get_end_time():
     m.set_value("boundary_water__volume_flow_rate", inflow_today)   # m3 s-1, held until set again
     m.update()                                                      # one day
-    stage = m.get_value_ptr("cross_section_water_surface__elevation")
-    passed = m.get_value_ptr("cross_section_water__flow_volume_last_update")
+    stage = m.get_value_ptr("channel_water_surface__elevation")
+    passed = m.get_value_ptr("channel_water_x-section__last-update_time_integral_of_volume_flow_rate")
 m.finalize()
 ```
 
@@ -133,7 +133,7 @@ p = m.plan_series("boundary_water__volume_flow_rate", 0, 0, 86400)   # the plan'
   series (m3 s-1) and a temperature's `.bc##` series (twelve characters, days). The window's files are read back.
   The update must run the series' span exactly, or it stops; afterwards the boundary goes back to what `set_value`
   holds, or its own series.
-- `boundary_water__volume_last_update` is the trapezoid of the points as written. `boundary_series(name, ind,
+- `boundary_water__last-update_time_integral_of_volume_flow_rate` is the trapezoid of the points as written. `boundary_series(name, ind,
   window=-1)` gives the series a window ran on at any flow or temperature boundary (a series set, a constant or the
   plan's own), times in seconds since the plan's start, values SI, and a flow's volume. `plan_series` gives the
   plan's own series over any span, for a caller that builds a series from it (a temperature mixed from the
@@ -247,38 +247,38 @@ this way ran bit-identical to the one the study staged by hand (`docs/staging.md
 
 | Variable | Grid | Units | |
 |---|---|---|---|
-| `cross_section_water_surface__elevation` | cross sections (points) | m | 1D |
-| `cross_section_water__volume_flow_rate` | cross sections | m3 s-1 | 1D |
-| `cross_section_channel_water_flow__speed` | cross sections | m s-1 | 1D, main channel |
-| `cross_section_water__flow_volume` (`_last_update`) | cross sections | m3 | 1D, RAS's cumulative volume since the start (over the last update) |
-| `cell_water_surface__elevation` | 2D cells (unstructured, on faces) | m | 2D |
-| `cell_water__depth` | 2D cells | m | 2D, water surface less the cell's lowest point |
-| `cell_land_surface__minimum_elevation` | 2D cells | m | 2D, fixed |
-| `cell_surface__area` | 2D cells | m2 | 2D, fixed: each cell's plan area (HEC-RAS's `Cells Surface Area`), the area rain falls on |
-| `face_water_flow__normal_component_of_velocity` | 2D cells (on edges) | m s-1 | 2D, across each cell face |
-| `flow_area_water__volume` | 2D flow areas (points) | m3 | 2D |
-| `storage_area_water_surface__elevation` | storage areas (points) | m | |
-| `storage_area_water__volume` | storage areas | m3 | |
-| `storage_area_water__net_inflow_volume_flow_rate` | storage areas | m3 s-1 | |
+| `channel_water_surface__elevation` | cross sections (points) | m | 1D |
+| `channel_water_x-section__volume_flow_rate` | cross sections | m3 s-1 | 1D |
+| `channel_water_flow__speed` | cross sections | m s-1 | 1D, main channel |
+| `channel_water_x-section__time_integral_of_volume_flow_rate` (and its `last-update_` form) | cross sections | m3 | 1D, RAS's cumulative volume since the start (over the last update) |
+| `model_grid_cell_water_surface__elevation` | 2D cells (unstructured, on faces) | m | 2D |
+| `model_grid_cell_water__depth` | 2D cells | m | 2D, water surface less the cell's lowest point |
+| `model_grid_cell_land_surface__min_of_elevation` | 2D cells | m | 2D, fixed |
+| `model_grid_cell__area` | 2D cells | m2 | 2D, fixed: each cell's plan area (HEC-RAS's `Cells Surface Area`), the area rain falls on |
+| `model_grid_cell_face_water_flow__normal_component_of_velocity` | 2D cells (on edges) | m s-1 | 2D, across each cell face |
+| `flow-area_water__volume` | 2D flow areas (points) | m3 | 2D |
+| `storage-area_water_surface__elevation` | storage areas (points) | m | |
+| `storage-area_water__volume` | storage areas | m3 | |
+| `storage-area_water~incoming~net__volume_flow_rate` | storage areas | m3 s-1 | |
 | `structure_water__volume_flow_rate` | structures (points) | m3 s-1 | lateral and inline structures, bridges, connections; HEC-RAS's sign |
 | `structure_headwater_surface__elevation`, `structure_tailwater_surface__elevation` | structures | m | |
 | `boundary_water__volume_flow_rate` | flow boundaries (points) | m3 s-1 | **input** and output |
-| `boundary_water__volume` (`_last_update`) | flow boundaries | m3 | water each boundary put in |
+| `boundary_water__time_integral_of_volume_flow_rate` (and its `last-update_` form) | flow boundaries | m3 | water each boundary put in |
 | `boundary_water_surface__elevation` | stage boundaries (points) | m | **input** and output |
 | `structure_gate__opening_height` | gates (points, at their structure) | m | **input** and output |
-| `groundwater_interflow_water_table__elevation` | groundwater interflows (points) | m | **input** and output: the groundwater stage behind each |
-| `groundwater_interflow_water__volume_flow_rate` | groundwater interflows | m3 s-1 | HEC-RAS's Darcy flow; positive from the river or storage area into the ground |
-| `groundwater_interflow_water__volume` (`_last_update`) | groundwater interflows | m3 | the flow integrated over each output interval |
+| `groundwater-interflow_sat-zone_top__elevation` | groundwater interflows (points) | m | **input** and output: the groundwater stage behind each |
+| `groundwater-interflow_water__volume_flow_rate` | groundwater interflows | m3 s-1 | HEC-RAS's Darcy flow; positive from the river or storage area into the ground |
+| `groundwater-interflow_water__time_integral_of_volume_flow_rate` (and its `last-update_` form) | groundwater interflows | m3 | the flow integrated over each output interval |
 | `atmosphere_water__precipitation_leq-volume_flux` | 2D cells | m s-1 | **input** and output, plans with gridded rain; NaN keeps a cell's own rain |
-| `internal_line_water__inflow_volume_last_update` | boundaries | m3 | output, plans with an internal 2D line: the water the line's cells took from the area's other cells over the last update (the trapezoid of the inflow through their faces at each output; NaN for other boundaries): the stream's flow where the line lies |
-| `cell_water__added_volume_flow_rate` | 2D cells | m3 s-1 | **input** and output, plans with gridded rain: water added to each cell (at least 0), written into the gridded rain over the cell's plan area at every stamp of the window, on top of its rain |
-| `cell_water__added_volume` (`_last_update`) | 2D cells | m3 | the water each cell was given, as the plan HDF holds it (single precision) |
-| `cell_water__precipitation_depth` (`_last_update`) | 2D cells | m | rain each cell took, from HEC-RAS's cumulative depths (with any added water); plans with gridded rain or a precipitation hydrograph on a 2D area |
-| `cell_water__infiltration_depth` (`_last_update`) | 2D cells | m | plans with infiltration |
+| `internal-line_water~incoming__last-update_time_integral_of_volume_flow_rate` | boundaries | m3 | output, plans with an internal 2D line: the water the line's cells took from the area's other cells over the last update (the trapezoid of the inflow through their faces at each output; NaN for other boundaries): the stream's flow where the line lies |
+| `model_grid_cell_water~added__volume_flow_rate` | 2D cells | m3 s-1 | **input** and output, plans with gridded rain: water added to each cell (at least 0), written into the gridded rain over the cell's plan area at every stamp of the window, on top of its rain |
+| `model_grid_cell_water~added__time_integral_of_volume_flow_rate` (and its `last-update_` form) | 2D cells | m3 | the water each cell was given, as the plan HDF holds it (single precision) |
+| `atmosphere_water__time_integral_of_precipitation_leq-volume_flux` (and its `last-update_` form) | 2D cells | m | rain each cell took, from HEC-RAS's cumulative depths (with any added water); plans with gridded rain or a precipitation hydrograph on a 2D area |
+| `soil_surface_water__time_integral_of_infiltration_volume_flux` (and its `last-update_` form) | 2D cells | m | plans with infiltration |
 | `channel_water__temperature` | water quality cells (points) | deg_C | with `[water_quality]` |
 | `channel_water__volume`, `channel_water_surface__area` | water quality cells | m3, m2 | with `[water_quality]`: the water quality engine's own, at the window's end (its cell length is HEC-RAS 7.0.1's `ZSTRT`: `docs/water-quality.md`) |
 | `boundary_water__temperature` | temperature boundaries (points) | deg_C | **input** and output, with `[water_quality]`: upstream ends and lateral inflows (a lateral inflow at a set temperature is a point source of heat) |
-| `atmosphere_bottom_air__temperature`, `atmosphere_bottom_air_water~vapor__partial_pressure` (Pa), `land_surface_radiation~incoming~shortwave__energy_flux` (W m-2), `atmosphere__cloud_cover_fraction`, `atmosphere_bottom_air_flow__speed`, `atmosphere_bottom_air__pressure` (Pa) | met datasets (points) | | **inputs** and outputs, with `[water_quality]` |
+| `atmosphere_bottom_air__temperature`, `atmosphere_bottom_air_water~vapor__partial_pressure` (Pa), `land_surface_radiation~incoming~shortwave__energy_flux` (W m-2), `atmosphere_clouds__area_fraction`, `atmosphere_bottom_air_flow__reference_height_speed`, `atmosphere_bottom_air__pressure` (Pa) | met datasets (points) | | **inputs** and outputs, with `[water_quality]` |
 
 - **Grids.** Cross sections are points at the channel's centre (halfway between the bank stations). All 2D flow
   areas form one unstructured grid: nodes are HEC-RAS's face points, BMI faces are its cells, BMI edges its faces.
@@ -308,9 +308,10 @@ this way ran bit-identical to the one the study staged by hand (`docs/staging.md
 
 ### Standard names
 
-Names follow the CSDMS Standard Names rules (`object__quantity`). The CSDMS registry was last updated in 2016, so 7
-of the 45 names are on it and 38 are new, built by the same rules. `docs/standard-names.md` lists each name with its
-status, the closest registry name and the HEC-RAS variable it maps to; a test holds it to the BMI.
+Names follow the CSDMS Standard Names rules (`object__quantity`), with one name for one quantity across Northline's
+BMI wrappers. The CSDMS registry was last updated in 2016, so 13 of the 45 names are on it and 32 are new, built by
+the same rules. `docs/standard-names.md` lists each name with its status, the closest registry name and the HEC-RAS
+variable it maps to, and the names 0.13.0 changed; a test holds it to the BMI.
 
 ## Limits
 

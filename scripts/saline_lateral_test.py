@@ -55,7 +55,7 @@ def run(stage: Path, plan: str, days: int, work: Path, engine: str, flow: float 
     vol = []
     for _ in range(days):
         m.update()
-        vol.append(float(m.get_value_ptr("boundary_water__volume_last_update")[k]))
+        vol.append(float(m.get_value_ptr("boundary_water__last-update_time_integral_of_volume_flow_rate")[k]))
     t = np.concatenate([m.wq_series(w)[0] for w in range(len(m.windows))])
     v = np.vstack([m.wq_series(w)[1] for w in range(len(m.windows))])
     cells = m.object_ids(m.get_var_grid("channel_water__temperature"))

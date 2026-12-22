@@ -49,7 +49,7 @@ def run(o, work: Path, name: str, q: float | None, temp: float | None, step: int
         m.set_value_at_indices(TB, np.array([j]), np.array([temp]))
     m.update()
     T = m.get_value_ptr("channel_water__temperature").copy()
-    Q = m.get_value_ptr("cross_section_water__volume_flow_rate").copy()
+    Q = m.get_value_ptr("channel_water_x-section__volume_flow_rate").copy()
     _, s = m.wq_summary()
     log = (m.run_dir / "wq" / f"{m.project}.wq_msg{m.plan}").read_text(errors="replace")
     ras = "\n".join(p.read_text(errors="replace") for p in (m.run_dir).glob("*.log"))

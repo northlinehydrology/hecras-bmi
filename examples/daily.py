@@ -21,7 +21,7 @@ plan = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "work" / "models" / "b
 
 m = HecRasBmi()
 m.initialize(str(plan))
-ids = m.object_ids(m.get_var_grid("cross_section_water_surface__elevation"))
+ids = m.object_ids(m.get_var_grid("channel_water_surface__elevation"))
 rs = np.array([float(i.split("/")[-1].strip("*")) for i in ids])
 dam = int(np.argmin(np.where(rs > 81500, rs, np.inf)))   # the section just upstream of the dam (RS 81500)
 b = m._bnd["flow"][0]   # the plan's own inflow series
@@ -36,9 +36,9 @@ while m.get_current_time() < m.get_end_time():
         m.set_value("boundary_water__volume_flow_rate", np.array([q]))
         set_to = f"{q:.1f}"
     m.update()
-    vin = m.get_value_ptr("boundary_water__volume_last_update")[0]
-    vout = m.get_value_ptr("cross_section_water__flow_volume_last_update")[-1]
-    ws = m.get_value_ptr("cross_section_water_surface__elevation")[dam]
+    vin = m.get_value_ptr("boundary_water__last-update_time_integral_of_volume_flow_rate")[0]
+    vout = m.get_value_ptr("channel_water_x-section__last-update_time_integral_of_volume_flow_rate")[-1]
+    ws = m.get_value_ptr("channel_water_surface__elevation")[dam]
     print(f"{day + 1:>3} {set_to:>11} {vin:>14,.0f} {vout:>14,.0f} {ws:>17.3f} {m.windows[-1]['seconds']:>8.1f}")
     day += 1
 m.finalize()

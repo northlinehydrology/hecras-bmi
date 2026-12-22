@@ -54,7 +54,7 @@ import numpy as np
 
 QB, TB = "boundary_water__volume_flow_rate", "boundary_water__temperature"
 HELD = ("boundary_water_surface__elevation", "structure_gate__opening_height",
-        "groundwater_interflow_water_table__elevation")
+        "groundwater-interflow_sat-zone_top__elevation")
 
 
 def config(o, run_dir: Path, name: str) -> Path:

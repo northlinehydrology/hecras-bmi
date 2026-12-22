@@ -158,8 +158,8 @@ def test_staged_plan_runs_as_windows_ran_it(run, tmp_path):
         for hour in (24, 48, 96):
             m.update_until(hour * 3600.0)
             k = int(np.flatnonzero(hours == hour)[0])
-            assert np.array_equal(m.get_value_ptr("cross_section_water_surface__elevation"), wse[k])
-            assert np.array_equal(m.get_value_ptr("cross_section_water__volume_flow_rate"), q[k])
+            assert np.array_equal(m.get_value_ptr("channel_water_surface__elevation"), wse[k])
+            assert np.array_equal(m.get_value_ptr("channel_water_x-section__volume_flow_rate"), q[k])
     finally:
         m.finalize()
 
