@@ -38,26 +38,30 @@ TS = "Results/Unsteady/Output/Output Blocks/Base Output/Unsteady Time Series"
 INPUT_FLOW = "boundary_water__volume_flow_rate"
 INPUT_STAGE = "boundary_water_surface__elevation"
 INPUT_GATE = "structure_gate__opening_height"
-INPUT_GW = "groundwater_interflow_water_table__elevation"
+INPUT_GW = "groundwater-interflow_sat-zone_top__elevation"
 INPUT_RAIN = "atmosphere_water__precipitation_leq-volume_flux"
-LAST_UPDATE = "_last_update"
-GW_FLOW = "groundwater_interflow_water__volume_flow_rate"
-GW_VOL = "groundwater_interflow_water__volume"
-RAIN_DEPTH = "cell_water__precipitation_depth"
-INFIL_DEPTH = "cell_water__infiltration_depth"
-INPUT_ADDED = "cell_water__added_volume_flow_rate"
-ADDED_VOL = "cell_water__added_volume"
-CELL_AREA = "cell_surface__area"
+GW_FLOW = "groundwater-interflow_water__volume_flow_rate"
+GW_VOL = "groundwater-interflow_water__time_integral_of_volume_flow_rate"
+RAIN_DEPTH = "atmosphere_water__time_integral_of_precipitation_leq-volume_flux"
+INFIL_DEPTH = "soil_surface_water__time_integral_of_infiltration_volume_flux"
+INPUT_ADDED = "model_grid_cell_water~added__volume_flow_rate"
+ADDED_VOL = "model_grid_cell_water~added__time_integral_of_volume_flow_rate"
+CELL_AREA = "model_grid_cell__area"
 WQ_TEMP = "channel_water__temperature"
 WQ_BND_TEMP = "boundary_water__temperature"
 WQ_VOL = "channel_water__volume"
 WQ_AREA = "channel_water_surface__area"
-LINE_IN = "internal_line_water__inflow_volume"
+LINE_IN = "internal-line_water~incoming__last-update_time_integral_of_volume_flow_rate"
 
 # boundary kind -> its input variable and units; held values are kept in the model's units as HEC-RAS reads them
 _KINDS = {"flow": (INPUT_FLOW, "m3 s-1"), "stage": (INPUT_STAGE, "m"), "gate": (INPUT_GATE, "m"),
           "groundwater": (INPUT_GW, "m")}
 _DEPTH = {"in": 0.0254, "mm": 0.001, "cm": 0.01, "ft": 0.3048, "m": 1.0}
+
+
+def _last(name: str) -> str:
+    """A total over the last update, from its total since the run's start (C2: the window goes before the quantity)."""
+    return name.replace("__time_integral_of_", "__last-update_time_integral_of_")
 DRY_DEPTH = 0.001   # m: a cell this shallow or dry at any computation step is dry (HEC-RAS's dry cells read 0.0)
 SUMMARY = "Results/Unsteady/Output/Output Blocks/Base Output/Summary Output"
 
@@ -370,30 +374,31 @@ class HecRasBmi(Bmi):
         if self._xs is not None:
             k, n = len(g), len(self._xs.ids)
             g.append(_Grid("points", self._xs.ids, self._xs.x, self._xs.y))
-            v["cross_section_water_surface__elevation"] = _Var(k, "m", nan(n))
-            v["cross_section_water__volume_flow_rate"] = _Var(k, "m3 s-1", nan(n))
-            v["cross_section_channel_water_flow__speed"] = _Var(k, "m s-1", nan(n))
-            v["cross_section_water__flow_volume"] = _Var(k, "m3", np.zeros(n))
-            v["cross_section_water__flow_volume" + LAST_UPDATE] = _Var(k, "m3", np.zeros(n))
+            v["channel_water_surface__elevation"] = _Var(k, "m", nan(n))
+            v["channel_water_x-section__volume_flow_rate"] = _Var(k, "m3 s-1", nan(n))
+            v["channel_water_flow__speed"] = _Var(k, "m s-1", nan(n))
+            v["channel_water_x-section__time_integral_of_volume_flow_rate"] = _Var(k, "m3", np.zeros(n))
+            v[_last("channel_water_x-section__time_integral_of_volume_flow_rate")] = _Var(k, "m3", np.zeros(n))
         if self._mesh is not None:
             me = self._mesh
             k = len(g)
             ids = [f"{a}/{i}" for a, n in zip(me.areas, me.cell_count) for i in range(n)]
             g.append(_Grid("unstructured", ids, me.node_x, me.node_y, me))
-            v["cell_water_surface__elevation"] = _Var(k, "m", nan(me.n_cells), "face")
-            v["cell_water__depth"] = _Var(k, "m", nan(me.n_cells), "face")
-            v["cell_land_surface__minimum_elevation"] = _Var(k, "m", me.cell_min_elevation.copy(), "face")
+            v["model_grid_cell_water_surface__elevation"] = _Var(k, "m", nan(me.n_cells), "face")
+            v["model_grid_cell_water__depth"] = _Var(k, "m", nan(me.n_cells), "face")
+            v["model_grid_cell_land_surface__min_of_elevation"] = _Var(k, "m", me.cell_min_elevation.copy(), "face")
             v[CELL_AREA] = _Var(k, "m2", me.cell_area.copy(), "face")
-            v["face_water_flow__normal_component_of_velocity"] = _Var(k, "m s-1", nan(me.n_faces), "edge")
+            v["model_grid_cell_face_water_flow__normal_component_of_velocity"] = _Var(k, "m s-1", nan(me.n_faces),
+                                                                                     "edge")
             k = len(g)
             g.append(_Grid("points", list(me.areas), me.area_x, me.area_y))
-            v["flow_area_water__volume"] = _Var(k, "m3", nan(len(me.areas)))
+            v["flow-area_water__volume"] = _Var(k, "m3", nan(len(me.areas)))
         if self._sa is not None:
             k, n = len(g), len(self._sa.ids)
             g.append(_Grid("points", self._sa.ids, self._sa.x, self._sa.y))
-            v["storage_area_water_surface__elevation"] = _Var(k, "m", nan(n))
-            v["storage_area_water__volume"] = _Var(k, "m3", nan(n))
-            v["storage_area_water__net_inflow_volume_flow_rate"] = _Var(k, "m3 s-1", nan(n))
+            v["storage-area_water_surface__elevation"] = _Var(k, "m", nan(n))
+            v["storage-area_water__volume"] = _Var(k, "m3", nan(n))
+            v["storage-area_water~incoming~net__volume_flow_rate"] = _Var(k, "m3 s-1", nan(n))
         if self._st is not None:
             k, n = len(g), len(self._st.ids)
             g.append(_Grid("points", self._st.ids, self._st.x, self._st.y))
@@ -414,29 +419,29 @@ class HecRasBmi(Bmi):
             g.append(_Grid("points", ids, bx, by))
             v[name] = _Var(k, units, np.array([b.value_at(0.0) * b.si for b in items]))
             if kind == "flow":
-                v["boundary_water__volume"] = _Var(k, "m3", np.zeros(n))
-                v["boundary_water__volume" + LAST_UPDATE] = _Var(k, "m3", np.zeros(n))
+                v["boundary_water__time_integral_of_volume_flow_rate"] = _Var(k, "m3", np.zeros(n))
+                v[_last("boundary_water__time_integral_of_volume_flow_rate")] = _Var(k, "m3", np.zeros(n))
                 if any(b.hdf_name in self._lines for b in items):
-                    v[LINE_IN + LAST_UPDATE] = _Var(k, "m3", nan(n))
+                    v[LINE_IN] = _Var(k, "m3", nan(n))
             if kind == "groundwater":
                 v[GW_FLOW] = _Var(k, "m3 s-1", nan(n))
                 v[GW_VOL] = _Var(k, "m3", np.zeros(n))
-                v[GW_VOL + LAST_UPDATE] = _Var(k, "m3", np.zeros(n))
+                v[_last(GW_VOL)] = _Var(k, "m3", np.zeros(n))
         if self._wq is not None:
             self._define_wq()
         if self._rain_out:
-            k = self.get_var_grid("cell_water_surface__elevation")
+            k = self.get_var_grid("model_grid_cell_water_surface__elevation")
             n = self._mesh.n_cells
             if self._rain_depth is not None:
                 v[INPUT_RAIN] = _Var(k, "m s-1", nan(n), "face")
                 v[INPUT_ADDED] = _Var(k, "m3 s-1", np.zeros(n), "face")
                 v[ADDED_VOL] = _Var(k, "m3", np.zeros(n), "face")
-                v[ADDED_VOL + LAST_UPDATE] = _Var(k, "m3", np.zeros(n), "face")
+                v[_last(ADDED_VOL)] = _Var(k, "m3", np.zeros(n), "face")
             v[RAIN_DEPTH] = _Var(k, "m", np.zeros(n), "face")
-            v[RAIN_DEPTH + LAST_UPDATE] = _Var(k, "m", np.zeros(n), "face")
+            v[_last(RAIN_DEPTH)] = _Var(k, "m", np.zeros(n), "face")
             if self._infiltration:
                 v[INFIL_DEPTH] = _Var(k, "m", np.zeros(n), "face")
-                v[INFIL_DEPTH + LAST_UPDATE] = _Var(k, "m", np.zeros(n), "face")
+                v[_last(INFIL_DEPTH)] = _Var(k, "m", np.zeros(n), "face")
 
     def _xs_point(self, river: str, reach: str, rs: str) -> tuple[float, float]:
         if self._xs is not None:
@@ -456,7 +461,7 @@ class HecRasBmi(Bmi):
         k = len(g)
         g.append(_Grid("points", ids, cx, cy))
         if WQ.TEMPERATURE in w.names:
-            v[WQ_TEMP] = _Var(k, "deg_C", w.state_start[:, w.names.index(WQ.TEMPERATURE)].copy())
+            v[WQ_TEMP] = _Var(k, "degC", w.state_start[:, w.names.index(WQ.TEMPERATURE)].copy())
         # the engine's own cell volume and surface area at the window's end, from its binary output
         v[WQ_VOL] = _Var(k, "m3", np.full(L.n_cells, np.nan))
         v[WQ_AREA] = _Var(k, "m2", np.full(L.n_cells, np.nan))
@@ -475,7 +480,7 @@ class HecRasBmi(Bmi):
                 by.append(np.mean([p[1] for p in pts]))
             k = len(g)
             g.append(_Grid("points", ids, np.array(bx), np.array(by)))
-            v[WQ_BND_TEMP] = _Var(k, "deg_C", np.array(
+            v[WQ_BND_TEMP] = _Var(k, "degC", np.array(
                 [w.value_at_start(f"{WQ.TEMPERATURE} at: {L.boundaries[i][1]}") for i in self._wq_bnd]))
         # met datasets, at the middle of the cells each one covers
         reg = w.template.lines.index("Cell Met Region Indicies")
@@ -826,12 +831,12 @@ class HecRasBmi(Bmi):
             if datetime.strptime(last, "%d%b%Y %H:%M:%S") != end:
                 raise RuntimeError(f"HEC-RAS window ended at {last}, not {end:%d%b%Y %H:%M:%S}")
             if self._xs is not None:
-                v["cross_section_water_surface__elevation"].value[:] = ts["Cross Sections/Water Surface"][-1] * u.length
-                v["cross_section_water__volume_flow_rate"].value[:] = ts["Cross Sections/Flow"][-1] * u.flow
-                v["cross_section_channel_water_flow__speed"].value[:] = ts["Cross Sections/Velocity Channel"][-1] * u.length
+                v["channel_water_surface__elevation"].value[:] = ts["Cross Sections/Water Surface"][-1] * u.length
+                v["channel_water_x-section__volume_flow_rate"].value[:] = ts["Cross Sections/Flow"][-1] * u.flow
+                v["channel_water_flow__speed"].value[:] = ts["Cross Sections/Velocity Channel"][-1] * u.length
                 vol = ts["Cross Sections/Flow Volume Cumulative"][-1].astype(np.float64) * u.volume
-                v["cross_section_water__flow_volume" + LAST_UPDATE].value[:] = vol
-                v["cross_section_water__flow_volume"].value[:] += vol
+                v[_last("channel_water_x-section__time_integral_of_volume_flow_rate")].value[:] = vol
+                v["channel_water_x-section__time_integral_of_volume_flow_rate"].value[:] += vol
             if self._mesh is not None:
                 me = self._mesh
                 ws, fv, av = [], [], []
@@ -841,10 +846,11 @@ class HecRasBmi(Bmi):
                     fv.append(ga["Face Velocity"][-1].astype(np.float64))
                     av.append(float(ga["Computations/Volume"][-1, 0]))
                 ws = np.concatenate(ws) * u.length
-                v["cell_water_surface__elevation"].value[:] = ws
-                v["cell_water__depth"].value[:] = np.maximum(ws - me.cell_min_elevation, 0.0)
-                v["face_water_flow__normal_component_of_velocity"].value[:] = np.concatenate(fv) * u.length
-                v["flow_area_water__volume"].value[:] = np.array(av) * u.storage
+                v["model_grid_cell_water_surface__elevation"].value[:] = ws
+                v["model_grid_cell_water__depth"].value[:] = np.maximum(ws - me.cell_min_elevation, 0.0)
+                fvel = np.concatenate(fv) * u.length
+                v["model_grid_cell_face_water_flow__normal_component_of_velocity"].value[:] = fvel
+                v["flow-area_water__volume"].value[:] = np.array(av) * u.storage
             if self._sa is not None:
                 for i, name in enumerate(self._sa.ids):
                     sv = ts.get(f"Storage Areas/{name}/Storage Area Variables")
@@ -852,9 +858,9 @@ class HecRasBmi(Bmi):
                         continue
                     col = _columns(sv)
                     row = sv[-1].astype(np.float64)
-                    v["storage_area_water_surface__elevation"].value[i] = row[col["Stage"]] * u.length
-                    v["storage_area_water__volume"].value[i] = row[col["Volume"]] * u.storage
-                    v["storage_area_water__net_inflow_volume_flow_rate"].value[i] = row[col["Net Inflow"]] * u.flow
+                    v["storage-area_water_surface__elevation"].value[i] = row[col["Stage"]] * u.length
+                    v["storage-area_water__volume"].value[i] = row[col["Volume"]] * u.storage
+                    v["storage-area_water~incoming~net__volume_flow_rate"].value[i] = row[col["Net Inflow"]] * u.flow
             if self._st is not None:
                 for i, cand in enumerate(self._st.groups):
                     grp = next((ts[c] for c in cand.split("|") if c in ts), None)
@@ -872,7 +878,7 @@ class HecRasBmi(Bmi):
                         v["structure_tailwater_surface__elevation"].value[i] = row[col["Stage TW"]] * u.length
             if "groundwater" in self._bnd:
                 self._read_groundwater(ts)
-            if LINE_IN + LAST_UPDATE in v:
+            if LINE_IN in v:
                 self._read_line_inflow(ts)
             if self._rain_out:
                 self._read_rain(ts, t1 - t0)
@@ -889,14 +895,14 @@ class HecRasBmi(Bmi):
                     hs, ms = written[i]
                     v[INPUT_FLOW].value[i] = ms[-1] * items[i].si
                     vol[i] = float(np.sum((ms[1:] + ms[:-1]) / 2 * np.diff(hs))) * 3600 * items[i].si
-                v["boundary_water__volume" + LAST_UPDATE].value[:] = vol
-                v["boundary_water__volume"].value[:] += vol
+                v[_last("boundary_water__time_integral_of_volume_flow_rate")].value[:] = vol
+                v["boundary_water__time_integral_of_volume_flow_rate"].value[:] += vol
 
     def _read_line_inflow(self, ts: h5py.Group) -> None:
         """Each internal line's inflow over the window (m3): the water its cells took from the area's other cells, the
         trapezoid of the inflow through each of their faces at each output time (the stretch's flow where the line
         lies, for a coupled model's limit on a withdrawal there)."""
-        out = self._vars[LINE_IN + LAST_UPDATE].value
+        out = self._vars[LINE_IN].value
         secs = ts["Time"][()].astype(np.float64) * 86400
         for i, b in enumerate(self._bnd["flow"]):
             line = self._lines.get(b.hdf_name)
@@ -927,11 +933,13 @@ class HecRasBmi(Bmi):
             q = sv[:, _columns(sv).get("Flow", 0)].astype(np.float64) * u.flow
             vol = float(np.sum((q[1:] + q[:-1]) / 2 * np.diff(days) * 86400))
             v[GW_FLOW].value[i] = q[-1]
-            v[GW_VOL + LAST_UPDATE].value[i] = vol
+            v[_last(GW_VOL)].value[i] = vol
             v[GW_VOL].value[i] += vol
 
     def _read_rain(self, ts: h5py.Group, seconds: float) -> None:
-        """Each cell's rain (and infiltration) over the window, from HEC-RAS's cumulative depths."""
+        """Each cell's rain (and infiltration) over the window, from HEC-RAS's cumulative depths. HEC-RAS's
+        precipitation includes the water added to a cell (written into the gridded rain); the precipitation totals
+        are rain alone, and the added water has its own totals."""
         v = self._vars
         rain, infil = [], []
         for a, n in zip(self._mesh.areas, self._mesh.cell_count):
@@ -947,18 +955,19 @@ class HecRasBmi(Bmi):
                 if unit is None:
                     raise ValueError(f"{name} in {a}: unknown units {_attr(ds.attrs, 'Units')!r}")
                 out.append(d * unit)
-        rain = np.concatenate(rain)
-        v[RAIN_DEPTH + LAST_UPDATE].value[:] = rain
-        v[RAIN_DEPTH].value[:] += rain
+        rain = np.concatenate(rain)                              # HEC-RAS's precipitation: rain and added water
         if INPUT_RAIN in v:
             added = self._added_last * self._rain_depth          # m, as written; in HEC-RAS's precipitation too
-            v[ADDED_VOL + LAST_UPDATE].value[:] = added * self._mesh.cell_area
+            rain = rain - added
+            v[_last(ADDED_VOL)].value[:] = added * self._mesh.cell_area
             v[ADDED_VOL].value[:] += added * self._mesh.cell_area
             held = self._rain_held * self._rain_depth / 3600
-            v[INPUT_RAIN].value[:] = np.where(np.isnan(held), (rain - added) / seconds, held)
+            v[INPUT_RAIN].value[:] = np.where(np.isnan(held), rain / seconds, held)
+        v[_last(RAIN_DEPTH)].value[:] = rain
+        v[RAIN_DEPTH].value[:] += rain
         if INFIL_DEPTH in v:
             infil = np.concatenate(infil)
-            v[INFIL_DEPTH + LAST_UPDATE].value[:] = infil
+            v[_last(INFIL_DEPTH)].value[:] = infil
             v[INFIL_DEPTH].value[:] += infil
 
     def get_current_time(self) -> float:
@@ -1283,21 +1292,22 @@ class HecRasBmi(Bmi):
         """Set an input; it holds from the next update until set again.
 
         - ``boundary_water__volume_flow_rate`` (m3 s-1): a flow boundary or lateral inflow, as a constant flow over
-          each following update; ``boundary_water__volume_last_update`` gives the water it put in. The .b## holds it
-          in cfs whatever the plan's units (stages, gates and groundwater stages in feet); the wrapper converts.
-          With ``[water_quality]``, a lateral inflow's flow goes into the .bc##'s lateral series too (m3 s-1, sign
-          kept), from which the water quality engine takes the lateral's water.
+          each following update; ``boundary_water__last-update_time_integral_of_volume_flow_rate`` gives the water
+          it put in. The .b## holds it in cfs whatever the plan's units (stages, gates and groundwater stages in
+          feet); the wrapper converts. With ``[water_quality]``, a lateral inflow's flow goes into the .bc##'s
+          lateral series too (m3 s-1, sign kept), from which the water quality engine takes the lateral's water.
         - ``boundary_water_surface__elevation`` (m): a stage boundary.
         - ``structure_gate__opening_height`` (m, at least 0): a gate's opening.
-        - ``groundwater_interflow_water_table__elevation`` (m): the groundwater stage behind an interflow; HEC-RAS
-          computes the flow from it (``groundwater_interflow_water__volume_flow_rate`` and ``..._volume``).
+        - ``groundwater-interflow_sat-zone_top__elevation`` (m): the groundwater stage behind an interflow; HEC-RAS
+          computes the flow from it (``groundwater-interflow_water__volume_flow_rate`` and its time integrals).
         - ``atmosphere_water__precipitation_leq-volume_flux`` (m s-1, at least 0): rain on each 2D cell, for plans
           with gridded precipitation; NaN gives a cell back the plan's own rain.
-        - ``cell_water__added_volume_flow_rate`` (m3 s-1, at least 0): water added to a 2D cell, for plans with
-          gridded precipitation: carried as extra rain on the cell (the rate over the cell's plan area), on top of
-          its rain, over every stamp of the window; ``cell_water__added_volume`` (and ``_last_update``, m3) is what
-          each cell was given as the plan HDF holds it (single precision). HEC-RAS's precipitation depth includes
-          it; the rain read back from ``atmosphere_water__precipitation_leq-volume_flux`` does not. Infiltration
+        - ``model_grid_cell_water~added__volume_flow_rate`` (m3 s-1, at least 0): water added to a 2D cell, for
+          plans with gridded precipitation: carried as extra rain on the cell (the rate over the cell's plan area),
+          on top of its rain, over every stamp of the window;
+          ``model_grid_cell_water~added__time_integral_of_volume_flow_rate`` (and its ``last-update_`` form, m3)
+          is what each cell was given as the plan HDF holds it (single precision). HEC-RAS's precipitation depth
+          includes it; the rain read back, as the rate and as the precipitation totals, does not. Infiltration
           takes from it as from rain.
 
         A negative ``boundary_water__volume_flow_rate`` (a withdrawal) is taken on a point or uniform lateral inflow
@@ -1312,8 +1322,8 @@ class HecRasBmi(Bmi):
           (a lateral inflow at a set temperature is a point source of heat).
         - met, per met dataset: ``atmosphere_bottom_air__temperature`` (deg C),
           ``atmosphere_bottom_air_water~vapor__partial_pressure`` (Pa, at least 0), ``land_surface_radiation~
-          incoming~shortwave__energy_flux`` (W m-2), ``atmosphere__cloud_cover_fraction`` (0-1),
-          ``atmosphere_bottom_air_flow__speed`` (m s-1), ``atmosphere_bottom_air__pressure`` (Pa).
+          incoming~shortwave__energy_flux`` (W m-2), ``atmosphere_clouds__area_fraction`` (0-1),
+          ``atmosphere_bottom_air_flow__reference_height_speed`` (m s-1), ``atmosphere_bottom_air__pressure`` (Pa).
           Humidity is the vapour pressure itself, in Pa: not relative humidity, dew point or mb. The .bc## holds
           it in mb (Pa / 100), the unit the engine reads it in, whatever humidity unit the .w## file was given in
           (Ras.exe converts; docs/water-quality.md).
@@ -1395,8 +1405,9 @@ class HecRasBmi(Bmi):
         goes into the .bc##'s lateral series too, and a temperature into the boundary's .bc## series (twelve
         characters, days). Each window's files are read back for it. The update must run exactly the series' span
         (``update()`` a ``time_step``, ``update_until`` its time), or it stops. After that update the boundary goes
-        back to the value ``set_value`` holds, or its own series. ``boundary_water__volume_last_update`` is the
-        trapezoid of the points as written; ``boundary_series`` gives them."""
+        back to the value ``set_value`` holds, or its own series.
+        ``boundary_water__last-update_time_integral_of_volume_flow_rate`` is the trapezoid of the points as written;
+        ``boundary_series`` gives them."""
         self._check_open()
         if name not in (INPUT_FLOW, WQ_BND_TEMP) or name not in self._vars:
             have = [n for n in (INPUT_FLOW, WQ_BND_TEMP) if n in self._vars]
@@ -1455,7 +1466,7 @@ class HecRasBmi(Bmi):
             b = self._bnd["flow"][ind]
             return b.id, b.si, "m3 s-1"
         if name == WQ_BND_TEMP and name in self._vars:
-            return self.object_ids(self.get_var_grid(name))[ind], 1.0, "deg_C"
+            return self.object_ids(self.get_var_grid(name))[ind], 1.0, "degC"
         raise KeyError(f"{name!r} has no series; these do: "
                        f"{[n for n in (INPUT_FLOW, WQ_BND_TEMP) if n in self._vars]}")
 
@@ -1466,8 +1477,8 @@ class HecRasBmi(Bmi):
         flow boundary, its own series cut to the window, a constant or a series set) or ``boundary_water__temperature``
         (the .bc##'s points inside the window, its ends interpolated where no point falls on them). ``window``
         indexes ``self.windows``. Times are seconds since the plan's start, from the window's start to its end; a
-        flow's ``volume`` (m3) is the trapezoid of its points, ``boundary_water__volume_last_update`` for a series
-        set. Times are as the files hold them: the .b##'s hours in eight characters, a plan HDF's days to the second
+        flow's ``volume`` (m3) is the trapezoid of its points,
+        ``boundary_water__last-update_time_integral_of_volume_flow_rate`` for a series set. Times are as the files hold them: the .b##'s hours in eight characters, a plan HDF's days to the second
         (as HEC-RAS reads them), the .bc##'s days to eight decimals (an hour is 0.04166667 days, 3600.0003 s)."""
         self._check_open()
         bid, si, units = self._series_of(name, int(ind))

@@ -436,13 +436,13 @@ table for the j-th cross section, its own. Nothing in the wrapper's results chan
 
 | Variable | Grid | Units | |
 |---|---|---|---|
-| `channel_water__temperature` | water quality cells (points) | deg_C | the state at the window's end |
-| `boundary_water__temperature` | temperature boundaries (points): upstream ends and lateral inflows | deg_C | **input** and output; a lateral inflow at a set temperature is a point source of heat |
-| `atmosphere_bottom_air__temperature` | met datasets (points) | deg_C | **input** and output |
+| `channel_water__temperature` | water quality cells (points) | degC | the state at the window's end |
+| `boundary_water__temperature` | temperature boundaries (points): upstream ends and lateral inflows | degC | **input** and output; a lateral inflow at a set temperature is a point source of heat |
+| `atmosphere_bottom_air__temperature` | met datasets (points) | degC | **input** and output |
 | `atmosphere_bottom_air_water~vapor__partial_pressure` | met datasets | Pa | **input** and output (the `.bc`'s humidity: vapour pressure) |
 | `land_surface_radiation~incoming~shortwave__energy_flux` | met datasets | W m-2 | **input** and output |
-| `atmosphere__cloud_cover_fraction` | met datasets | 1 | **input** and output |
-| `atmosphere_bottom_air_flow__speed` | met datasets | m s-1 | **input** and output |
+| `atmosphere_clouds__area_fraction` | met datasets | 1 | **input** and output |
+| `atmosphere_bottom_air_flow__reference_height_speed` | met datasets | m s-1 | **input** and output |
 | `atmosphere_bottom_air__pressure` | met datasets | Pa | **input** and output |
 | `channel_water__volume` | water quality cells | m3 | the engine's cell volume at the window's end (its binary output's row there; NaN if it wrote none); uses the engine's cell length (above), or the channel's with `cell_length = "channel"` |
 | `channel_water_surface__area` | water quality cells | m2 | the engine's cell surface area at the window's end, as the volume |

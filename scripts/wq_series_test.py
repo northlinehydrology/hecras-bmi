@@ -98,7 +98,7 @@ def run(o, work: Path, name: str):
         "layout": m._wq.layout, "project": m.project, "plan": m.plan, "start": m.start_datetime,
         "lat_label": m._lat_of[lat], "t_label": "{} at: {}".format(*m._wq.layout.boundaries[m._wq_bnd[0]]),
         "b_key": m._bnd["flow"][lat].b_header, "si": m._bnd["flow"][lat].si,
-        "xs": m.object_ids(m.get_var_grid("cross_section_water_surface__elevation")),
+        "xs": m.object_ids(m.get_var_grid("channel_water_surface__elevation")),
     }
     m.finalize()
     return out
