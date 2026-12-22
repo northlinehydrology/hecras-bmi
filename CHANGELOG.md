@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.13.0 (unreleased)
+## 0.13.0 (2026-12-22)
 
 - **Renamed: the variables now carry CSDMS Standard Names**, one name for one quantity across Northline's BMI
   wrappers (swatplus-bmi, hechms-bmi, epaswmm-bmi). 30 of the 45 names change; `docs/standard-names.md` lists each
