@@ -25,6 +25,9 @@ REGISTRY = ROOT / "tests" / "data" / "csdms_names.txt"
 STAGED = ROOT / "tests" / "data" / "models"
 LOCAL = Path(os.environ.get("HECRAS_BMI_MODELS", ROOT / "work" / "models"))
 
+pytestmark = pytest.mark.skipif(not DOC.exists(),
+                                reason="the source tree's docs/standard-names.md: not here when the wheel is tested alone")
+
 # CSDMS Standard Names: <object>__<quantity> (csdms/standard_names_registry README, standard_names package)
 CSN = re.compile(r"^[a-z]([a-zA-Z0-9~-]|_(?!_))*(__)[a-z0-9]([a-z0-9~-]|_(?!_))*[a-z0-9]$")
 
