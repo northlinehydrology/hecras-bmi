@@ -280,7 +280,10 @@ def test_added_water_on_cells(make_bmi):
     assert np.delete(b[got], cells).sum() == 0
     assert (b["hec"] - a["hec"])[cells] * area[cells] == pytest.approx(b[got][cells], rel=1e-6)
     assert np.abs(np.delete(b["hec"] - a["hec"], cells)).max() < 1e-8
-    assert np.abs(b[rain] - a[rain]).max() < 1e-8
+    # rain alone doesn't move with the added water: elsewhere to 1e-8 m, and on the cells given water to the single
+    # precision of HEC-RAS's cumulative depth, which the added water makes larger there
+    assert np.abs(np.delete(b[rain] - a[rain], cells)).max() < 1e-8
+    assert (np.abs(b[rain] - a[rain])[cells] <= 8 * np.finfo(np.float32).eps * b["hec"][cells]).all()
     taken = ((b[infil] - a[infil]) * area).sum()
     assert 0 < taken < 0.01 * b[got].sum()
     assert (b[vol] - a[vol]).sum() == pytest.approx(b[got].sum() - taken, rel=1e-5)
