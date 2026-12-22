@@ -306,6 +306,12 @@ this way ran bit-identical to the one the study staged by hand (`docs/staging.md
   raster, before preprocessing. A plan with a precipitation hydrograph on a 2D area (a design storm, as in FEMA's
   BLE models) runs on it as written; each cell's rain and infiltration are still reported.
 
+### Standard names
+
+Names follow the CSDMS Standard Names rules (`object__quantity`). The CSDMS registry was last updated in 2016, so 7
+of the 45 names are on it and 38 are new, built by the same rules. `docs/standard-names.md` lists each name with its
+status, the closest registry name and the HEC-RAS variable it maps to; a test holds it to the BMI.
+
 ## Limits
 
 - One plan per model. Each update is a run of HEC's engine. On one core under Rosetta, a day takes about 2.4 s for
@@ -382,7 +388,7 @@ so each of the tests' initializes preprocesses its geometry, over an hour each u
   `nudge_rain.py` runs a plan with its rain nudged by a rounding step), `read_source.py` (which file the engine reads each boundary from) and the Linux
   engine's extraction (`docs/restart-tests.md`).
 - `docs/`: HEC-RAS notes, restart tests, a production model (`real-models.md`: FEMA's Brushy Creek BLE), water
-  quality (`water-quality.md`), staging a new project (`staging.md`).
+  quality (`water-quality.md`), staging a new project (`staging.md`), variable names (`standard-names.md`).
 
 ## License
 
