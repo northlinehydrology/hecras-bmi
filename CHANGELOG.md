@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.13.1 (2026-12-22)
+
+- 0.13.0 was tagged but never published: the release's wheel check, which runs the tests against the installed
+  wheel alone, failed because the standard names tests read `docs/standard-names.md`, which is not there. Those tests
+  now skip when the page is absent, as the release and evidence tests do. 0.13.1 is 0.13.0 plus that skip; the
+  changes below are in 0.13.1.
+
 ## 0.13.0 (2026-12-22)
 
 - **Renamed: the variables now carry CSDMS Standard Names**, one name for one quantity across Northline's BMI
