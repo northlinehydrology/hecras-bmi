@@ -937,7 +937,9 @@ class HecRasBmi(Bmi):
             v[GW_VOL].value[i] += vol
 
     def _read_rain(self, ts: h5py.Group, seconds: float) -> None:
-        """Each cell's rain (and infiltration) over the window, from HEC-RAS's cumulative depths."""
+        """Each cell's rain (and infiltration) over the window, from HEC-RAS's cumulative depths. HEC-RAS's
+        precipitation includes the water added to a cell (written into the gridded rain); the precipitation totals
+        are rain alone, and the added water has its own totals."""
         v = self._vars
         rain, infil = [], []
         for a, n in zip(self._mesh.areas, self._mesh.cell_count):
@@ -953,15 +955,16 @@ class HecRasBmi(Bmi):
                 if unit is None:
                     raise ValueError(f"{name} in {a}: unknown units {_attr(ds.attrs, 'Units')!r}")
                 out.append(d * unit)
-        rain = np.concatenate(rain)
-        v[_last(RAIN_DEPTH)].value[:] = rain
-        v[RAIN_DEPTH].value[:] += rain
+        rain = np.concatenate(rain)                              # HEC-RAS's precipitation: rain and added water
         if INPUT_RAIN in v:
             added = self._added_last * self._rain_depth          # m, as written; in HEC-RAS's precipitation too
+            rain = rain - added
             v[_last(ADDED_VOL)].value[:] = added * self._mesh.cell_area
             v[ADDED_VOL].value[:] += added * self._mesh.cell_area
             held = self._rain_held * self._rain_depth / 3600
-            v[INPUT_RAIN].value[:] = np.where(np.isnan(held), (rain - added) / seconds, held)
+            v[INPUT_RAIN].value[:] = np.where(np.isnan(held), rain / seconds, held)
+        v[_last(RAIN_DEPTH)].value[:] = rain
+        v[RAIN_DEPTH].value[:] += rain
         if INFIL_DEPTH in v:
             infil = np.concatenate(infil)
             v[_last(INFIL_DEPTH)].value[:] = infil

@@ -233,11 +233,26 @@ def test_rain_on_cells(make_bmi):
     assert (infil <= m.get_value_ptr(depth) + 1e-9).all()
 
 
+def _hec_ras_precipitation(m) -> np.ndarray:
+    """HEC-RAS's own precipitation on each 2D cell over the last window (m), from the results the BMI read."""
+    import h5py
+
+    from hecras_bmi.bmi import TS, _DEPTH, _attr
+
+    out = []
+    with h5py.File(m._tmp, "r") as h:
+        for a, n in zip(m._mesh.areas, m._mesh.cell_count):
+            ds = h[f"{TS}/2D Flow Areas/{a}/Cell Cumulative Precipitation Depth"]
+            d = ds[-1, :n].astype(np.float64) - ds[0, :n].astype(np.float64)
+            out.append(d * _DEPTH[_attr(ds.attrs, "Units").lower()])
+    return np.concatenate(out)
+
+
 @pytest.mark.slow
 def test_added_water_on_cells(make_bmi):
     """Water added to 2D cells (0.11.0) arrives whole: what each cell was given is what was asked (to single
-    precision), HEC-RAS's precipitation on those cells rises by it and nowhere else, and the 2D area's volume by it
-    less what infiltration took on those cells (checked once against HEC-RAS's volume accounting: Cells Surface Area
+    precision), HEC-RAS's precipitation on those cells rises by it and nowhere else while the precipitation totals
+    (rain alone, 0.13.0) don't, and the 2D area's volume by it less what infiltration took on those cells (checked once against HEC-RAS's volume accounting: Cells Surface Area
     is the area it uses)."""
     add = "model_grid_cell_water~added__volume_flow_rate"
     got, rain = "model_grid_cell_water~added__last-update_time_integral_of_volume_flow_rate", "atmosphere_water__last-update_time_integral_of_precipitation_leq-volume_flux"
@@ -252,16 +267,20 @@ def test_added_water_on_cells(make_bmi):
         m.set_value(add, r)
         m.update()
         runs[q] = {k: np.array(m.get_value_ptr(k), float) for k in (got, rain, infil, vol)}
+        runs[q]["hec"] = _hec_ras_precipitation(m)
         assert np.all(m.get_value_ptr(add) == r)
-        # the plan's own rain read back without the added water
-        assert m.get_value_ptr("atmosphere_water__precipitation_leq-volume_flux")[cells] == pytest.approx(
-            runs[q][rain][cells] / 21600 - runs[q][got][cells] / area[cells] / 21600, abs=1e-12)
+        # the plan's own rain read back without the added water, as the rate and as the total
+        assert m.get_value_ptr("atmosphere_water__precipitation_leq-volume_flux") == pytest.approx(
+            runs[q][rain] / 21600, abs=1e-12)
+        # 0.13.0: rain and added water make up HEC-RAS's precipitation, which the total held before
+        assert runs[q][rain] + runs[q][got] / area == pytest.approx(runs[q]["hec"], abs=1e-9)
     a, b = runs[0.0], runs[2.0]
     assert a[got].sum() == 0
     assert b[got][cells] == pytest.approx(np.full(20, 2.0 * 21600), rel=1e-6)
     assert np.delete(b[got], cells).sum() == 0
-    assert (b[rain] - a[rain])[cells] * area[cells] == pytest.approx(b[got][cells], rel=1e-6)
-    assert np.abs(np.delete(b[rain] - a[rain], cells)).max() < 1e-8
+    assert (b["hec"] - a["hec"])[cells] * area[cells] == pytest.approx(b[got][cells], rel=1e-6)
+    assert np.abs(np.delete(b["hec"] - a["hec"], cells)).max() < 1e-8
+    assert np.abs(b[rain] - a[rain]).max() < 1e-8
     taken = ((b[infil] - a[infil]) * area).sum()
     assert 0 < taken < 0.01 * b[got].sum()
     assert (b[vol] - a[vol]).sum() == pytest.approx(b[got].sum() - taken, rel=1e-5)
@@ -280,6 +299,48 @@ def test_added_water_refused(make_bmi):
 def test_no_added_water_without_gridded_rain(make_bmi):
     m = make_bmi("baldeagle-2d", time_step=3600.0)
     assert "model_grid_cell_water~added__volume_flow_rate" not in m.get_input_var_names()
+
+
+def test_precipitation_totals_are_rain_alone():
+    """0.13.0: the precipitation totals are rain alone. HEC-RAS's precipitation includes the water added to a cell
+    (written into its gridded rain); the totals take it out, and rain plus the added water is HEC-RAS's
+    precipitation, what the totals held before. No engine: two windows' results, as HEC-RAS writes them, read by
+    the BMI's own reader."""
+    import h5py
+    from types import SimpleNamespace
+
+    import hecras_bmi.bmi as B
+
+    area = np.array([100.0, 250.0, 400.0])
+    m = B.HecRasBmi()
+    m._mesh = SimpleNamespace(areas=["A"], cell_count=[3], n_cells=3, cell_area=area)
+    m._rain_depth = 0.001                                    # the plan's gridded rain in mm
+    m._rain_held = np.full(3, np.nan)
+    names = {B.INPUT_RAIN: "m s-1", B.RAIN_DEPTH: "m", B._last(B.RAIN_DEPTH): "m", B.ADDED_VOL: "m3",
+             B._last(B.ADDED_VOL): "m3"}
+    m._vars = {n: B._Var(0, u, np.zeros(3), "face") for n, u in names.items()}
+    windows = [  # HEC-RAS's cumulative precipitation at the window's start and end (mm), and the added water (mm)
+        (np.array([0.0, 0.0, 0.0]), np.array([5.0, 7.5, 10.0]), np.array([0.0, 2.5, 10.0])),
+        (np.array([5.0, 7.5, 10.0]), np.array([9.0, 12.0, 21.0]), np.array([0.0, 0.5, 4.0])),
+    ]
+    hec_total, added_total = np.zeros(3), np.zeros(3)
+    for start, end, added in windows:
+        m._added_last = added
+        with h5py.File("ts.h5", "w", driver="core", backing_store=False) as h:
+            ds = h.create_dataset("2D Flow Areas/A/Cell Cumulative Precipitation Depth",
+                                  data=np.vstack([start, end]).astype(np.float32))
+            ds.attrs["Units"] = b"mm"
+            m._read_rain(h, 3600.0)
+        hec = (end - start) * 0.001                          # m: what the totals held before 0.13.0
+        rain = m._vars[B._last(B.RAIN_DEPTH)].value
+        got = m._vars[B._last(B.ADDED_VOL)].value
+        assert rain == pytest.approx(hec - added * 0.001, abs=1e-12)
+        assert rain + got / area == pytest.approx(hec, abs=1e-12)
+        assert m._vars[B.INPUT_RAIN].value == pytest.approx(rain / 3600.0, abs=1e-15)
+        hec_total += hec
+        added_total += got
+    assert m._vars[B.RAIN_DEPTH].value + m._vars[B.ADDED_VOL].value / area == pytest.approx(hec_total, abs=1e-12)
+    assert m._vars[B.ADDED_VOL].value == pytest.approx(added_total, abs=1e-12)
 
 
 def _line(m, name):
