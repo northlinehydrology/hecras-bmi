@@ -436,9 +436,9 @@ table for the j-th cross section, its own. Nothing in the wrapper's results chan
 
 | Variable | Grid | Units | |
 |---|---|---|---|
-| `channel_water__temperature` | water quality cells (points) | deg_C | the state at the window's end |
-| `boundary_water__temperature` | temperature boundaries (points): upstream ends and lateral inflows | deg_C | **input** and output; a lateral inflow at a set temperature is a point source of heat |
-| `atmosphere_bottom_air__temperature` | met datasets (points) | deg_C | **input** and output |
+| `channel_water__temperature` | water quality cells (points) | degC | the state at the window's end |
+| `boundary_water__temperature` | temperature boundaries (points): upstream ends and lateral inflows | degC | **input** and output; a lateral inflow at a set temperature is a point source of heat |
+| `atmosphere_bottom_air__temperature` | met datasets (points) | degC | **input** and output |
 | `atmosphere_bottom_air_water~vapor__partial_pressure` | met datasets | Pa | **input** and output (the `.bc`'s humidity: vapour pressure) |
 | `land_surface_radiation~incoming~shortwave__energy_flux` | met datasets | W m-2 | **input** and output |
 | `atmosphere_clouds__area_fraction` | met datasets | 1 | **input** and output |

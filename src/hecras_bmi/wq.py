@@ -771,7 +771,7 @@ def set_cell_lengths(hdf: Path, lay: "Layout") -> np.ndarray:
 # (a dew point of 3.9 deg C, "Constant Units= 4", is written as 8.0755 mb, Tetens' saturation vapour pressure at
 # 3.9 deg C; 15 deg C as 17.0535), in U.S. customary plans too. The BMI input is that vapour pressure in Pa.
 MET_INPUTS = {
-    "Air Temperature": ("atmosphere_bottom_air__temperature", "deg_C", 1.0),
+    "Air Temperature": ("atmosphere_bottom_air__temperature", "degC", 1.0),
     "Humidity": ("atmosphere_bottom_air_water~vapor__partial_pressure", "Pa", 100.0),
     "Short Wave": ("land_surface_radiation~incoming~shortwave__energy_flux", "W m-2", 1.0),
     "Cloudiness": ("atmosphere_clouds__area_fraction", "1", 1.0),

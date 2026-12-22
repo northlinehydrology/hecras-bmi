@@ -63,11 +63,11 @@ returns only the variables it has (a 1D plan has no cell variables; the met inpu
 | `atmosphere_water__last-update_time_integral_of_precipitation_leq-volume_flux` | out | m | new | `atmosphere_water__one-day_time_integral_of_precipitation_leq-volume_flux` | `Cell Cumulative Precipitation Depth` over the window, less the added depth as written | Rain on each 2D cell over the last update; added water is not included |
 | `soil_surface_water__time_integral_of_infiltration_volume_flux` | out | m | registry |  | `TS/2D Flow Areas/<area>/Cell Cumulative Infiltration Depth`, summed over updates | Infiltration in each 2D cell since the run's start; plans with infiltration |
 | `soil_surface_water__last-update_time_integral_of_infiltration_volume_flux` | out | m | new | `soil_surface_water__time_integral_of_infiltration_volume_flux` | `Cell Cumulative Infiltration Depth` over the window | Infiltration in each 2D cell over the last update |
-| `channel_water__temperature` | out | deg_C | registry |  | Water quality engine's `Water Temperature` state at the window's end | Water temperature in each water quality cell |
+| `channel_water__temperature` | out | degC | registry |  | Water quality engine's `Water Temperature` state at the window's end | Water temperature in each water quality cell |
 | `channel_water__volume` | out | m3 | registry |  | Water quality engine's binary output, `Volume` | Water in each water quality cell, as that engine has it |
 | `channel_water_surface__area` | out | m2 | new |  | Water quality engine's binary output, `Surface Area` | Water surface area of each water quality cell, as that engine has it |
-| `boundary_water__temperature` | in, out | deg_C | new | `channel_water__temperature` | `Water Temperature at: <location>` series in the `.bc##` | Water temperature at each upstream end or lateral inflow |
-| `atmosphere_bottom_air__temperature` | in, out | deg_C | registry |  | `Air Temperature` series in the `.bc##` | Air temperature, per met dataset |
+| `boundary_water__temperature` | in, out | degC | new | `channel_water__temperature` | `Water Temperature at: <location>` series in the `.bc##` | Water temperature at each upstream end or lateral inflow |
+| `atmosphere_bottom_air__temperature` | in, out | degC | registry |  | `Air Temperature` series in the `.bc##` | Air temperature, per met dataset |
 | `atmosphere_bottom_air_water~vapor__partial_pressure` | in, out | Pa | registry |  | `Humidity` series in the `.bc##` (vapour pressure, mb) | Vapour pressure, per met dataset |
 | `land_surface_radiation~incoming~shortwave__energy_flux` | in, out | W m-2 | registry |  | `Short Wave` series in the `.bc##` | Incoming shortwave radiation, per met dataset |
 | `atmosphere_clouds__area_fraction` | in, out | 1 | new |  | `Cloudiness` series in the `.bc##` | Cloud cover, 0 to 1, per met dataset |

@@ -461,7 +461,7 @@ class HecRasBmi(Bmi):
         k = len(g)
         g.append(_Grid("points", ids, cx, cy))
         if WQ.TEMPERATURE in w.names:
-            v[WQ_TEMP] = _Var(k, "deg_C", w.state_start[:, w.names.index(WQ.TEMPERATURE)].copy())
+            v[WQ_TEMP] = _Var(k, "degC", w.state_start[:, w.names.index(WQ.TEMPERATURE)].copy())
         # the engine's own cell volume and surface area at the window's end, from its binary output
         v[WQ_VOL] = _Var(k, "m3", np.full(L.n_cells, np.nan))
         v[WQ_AREA] = _Var(k, "m2", np.full(L.n_cells, np.nan))
@@ -480,7 +480,7 @@ class HecRasBmi(Bmi):
                 by.append(np.mean([p[1] for p in pts]))
             k = len(g)
             g.append(_Grid("points", ids, np.array(bx), np.array(by)))
-            v[WQ_BND_TEMP] = _Var(k, "deg_C", np.array(
+            v[WQ_BND_TEMP] = _Var(k, "degC", np.array(
                 [w.value_at_start(f"{WQ.TEMPERATURE} at: {L.boundaries[i][1]}") for i in self._wq_bnd]))
         # met datasets, at the middle of the cells each one covers
         reg = w.template.lines.index("Cell Met Region Indicies")
@@ -1466,7 +1466,7 @@ class HecRasBmi(Bmi):
             b = self._bnd["flow"][ind]
             return b.id, b.si, "m3 s-1"
         if name == WQ_BND_TEMP and name in self._vars:
-            return self.object_ids(self.get_var_grid(name))[ind], 1.0, "deg_C"
+            return self.object_ids(self.get_var_grid(name))[ind], 1.0, "degC"
         raise KeyError(f"{name!r} has no series; these do: "
                        f"{[n for n in (INPUT_FLOW, WQ_BND_TEMP) if n in self._vars]}")
 

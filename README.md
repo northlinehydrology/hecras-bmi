@@ -275,9 +275,9 @@ this way ran bit-identical to the one the study staged by hand (`docs/staging.md
 | `model_grid_cell_water~added__time_integral_of_volume_flow_rate` (and its `last-update_` form) | 2D cells | m3 | the water each cell was given, as the plan HDF holds it (single precision) |
 | `atmosphere_water__time_integral_of_precipitation_leq-volume_flux` (and its `last-update_` form) | 2D cells | m | rain each cell took, from HEC-RAS's cumulative depths less any added water (which has its own totals); plans with gridded rain or a precipitation hydrograph on a 2D area |
 | `soil_surface_water__time_integral_of_infiltration_volume_flux` (and its `last-update_` form) | 2D cells | m | plans with infiltration |
-| `channel_water__temperature` | water quality cells (points) | deg_C | with `[water_quality]` |
+| `channel_water__temperature` | water quality cells (points) | degC | with `[water_quality]` |
 | `channel_water__volume`, `channel_water_surface__area` | water quality cells | m3, m2 | with `[water_quality]`: the water quality engine's own, at the window's end (its cell length is HEC-RAS 7.0.1's `ZSTRT`: `docs/water-quality.md`) |
-| `boundary_water__temperature` | temperature boundaries (points) | deg_C | **input** and output, with `[water_quality]`: upstream ends and lateral inflows (a lateral inflow at a set temperature is a point source of heat) |
+| `boundary_water__temperature` | temperature boundaries (points) | degC | **input** and output, with `[water_quality]`: upstream ends and lateral inflows (a lateral inflow at a set temperature is a point source of heat) |
 | `atmosphere_bottom_air__temperature`, `atmosphere_bottom_air_water~vapor__partial_pressure` (Pa), `land_surface_radiation~incoming~shortwave__energy_flux` (W m-2), `atmosphere_clouds__area_fraction`, `atmosphere_bottom_air_flow__reference_height_speed`, `atmosphere_bottom_air__pressure` (Pa) | met datasets (points) | | **inputs** and outputs, with `[water_quality]` |
 
 - **Grids.** Cross sections are points at the channel's centre (halfway between the bank stations). All 2D flow
