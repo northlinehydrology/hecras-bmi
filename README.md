@@ -94,7 +94,7 @@ m.finalize()
 plan = "BaldEagle.p01.tmp.hdf"   # the preprocessed plan, relative to this file
 engine = "/opt/hec-ras/7.0.1"   # HEC's Linux engine folder; default $HECRAS_ENGINE
 runner = "auto"                 # native (Linux x86-64), docker, or auto
-run_dir = "runs/a"              # where windows run; default runs/<plan> beside the plan
+run_dir = "runs/a"              # where windows run, made anew each time; default runs/<plan> beside the plan
 time_step = 86400               # seconds per update(); default one day
 threads = 1                     # solver threads
 keep_results = false            # keep each window's results HDF in run_dir/results

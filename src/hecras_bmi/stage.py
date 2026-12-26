@@ -268,6 +268,8 @@ def stage(run: str | os.PathLike, project: str, plan: str, out: str | os.PathLik
         if not f.exists():
             raise StageError(f"no {f.name} in {run}: Windows HEC-RAS writes it when it runs the plan")
     old = [f for f in out.glob(f"{project}.*")] if out.exists() else []
+    if run == out or any(run.is_relative_to(f) for f in old):   # they would be removed before they are read
+        raise StageError(f"{out} is or holds the folder it is staged from, {run}: stage it somewhere else")
     if old and not overwrite:
         raise StageError(f"{out} already holds {', '.join(sorted(f.name for f in old))}: pass overwrite (--force)")
     out.mkdir(parents=True, exist_ok=True)
@@ -358,6 +360,8 @@ def build(prj: str | os.PathLike, plans: list[str], out: str | os.PathLike, work
     work = Path(work).resolve() if work else out / "windows"
     if work.is_relative_to(prj.parent):
         raise StageError(f"{work} is inside the project folder {prj.parent}: run it somewhere else")
+    if prj.is_relative_to(work):
+        raise StageError(f"{work} holds the project folder {prj.parent}: run it somewhere else")
     if work.exists():
         if not overwrite:
             raise StageError(f"{work} exists: pass overwrite (--force) to run there again")

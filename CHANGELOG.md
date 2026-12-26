@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- Fixed: `initialize` deleted whatever folder `run_dir` named. With `run_dir` the plan's own folder, or a folder that
+  holds it, that was the model. It now replaces only a run folder hecras-bmi made (marked `.hecras-bmi`; run folders
+  of earlier releases are known by their `.source.hdf`) or an empty one, and refuses any other with nothing touched.
+- Fixed: with `overwrite`, `stage` into the folder it reads from and `build` with a `work` folder that holds the
+  project deleted the project's files before reading them. Both are refused.
+
 ## 0.13.1 (2026-12-22)
 
 - 0.13.0 was tagged but never published: the release's wheel check, which runs the tests against the installed

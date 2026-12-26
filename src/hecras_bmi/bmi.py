@@ -86,6 +86,7 @@ def _columns(ds) -> dict[str, int]:
 
 
 STATE_FORMAT = 2         # 2 (0.10.0): the plan, .b## and .bc## by content, a later end allowed; 1 (0.9.x): bytes
+MARKER = ".hecras-bmi"          # in every run folder: hecras-bmi made it, and may replace it
 STATE_MANIFEST = "manifest.json"
 STATE_VALUES = "values.npz"
 
@@ -146,6 +147,22 @@ class BoundarySeries:
     volume: float | None = None
 
 
+def _make_run_dir(run_dir: Path, src: Path) -> None:
+    """An empty run folder. One hecras-bmi made before is replaced (it has MARKER, or a plan HDF's ``.source.hdf``
+    copy from a release before the marker); the plan's folder ``src``, a folder that holds it, or any other folder
+    with files in it is refused, with nothing in it touched."""
+    if src.is_relative_to(run_dir):
+        raise ValueError(f"run_dir is made anew, so it can't be the plan's folder or hold it: {run_dir}")
+    if run_dir.exists():
+        if not run_dir.is_dir() or (any(run_dir.iterdir()) and not (run_dir / MARKER).exists()
+                                    and not any(run_dir.glob("*.p??.source.hdf"))):
+            raise FileExistsError(f"{run_dir} exists and hecras-bmi didn't make it, so it isn't replaced: give another "
+                                  "run_dir, or remove it yourself")
+        shutil.rmtree(run_dir)
+    run_dir.mkdir(parents=True)
+    (run_dir / MARKER).write_text("a hecras-bmi run folder; removed and made anew by initialize\n")
+
+
 class HecRasBmi(Bmi):
     """HEC-RAS unsteady flow (1D, 2D, or both) under BMI 2.0.
 
@@ -155,7 +172,8 @@ class HecRasBmi(Bmi):
         plan = "BaldEagle.p01.tmp.hdf"   # the preprocessed plan, relative to this file
         engine = "/opt/hec-ras/7.0.1"   # HEC's Linux engine folder; default $HECRAS_ENGINE
         runner = "auto"                 # native (Linux x86-64), docker, or auto
-        run_dir = "runs/a"              # where each window runs; default runs/<plan> beside the plan
+        run_dir = "runs/a"              # where each window runs, made anew (only a folder hecras-bmi made, or an
+                                        # empty one, is replaced); default runs/<plan> beside the plan
         time_step = 86400               # seconds per update(); default one day
         threads = 1                     # solver threads
         keep_results = false            # keep each window's results HDF in run_dir/results
@@ -230,9 +248,7 @@ class HecRasBmi(Bmi):
         self._keep_results = bool(cfg.get("keep_results", False))
 
         # the working copy: every <project>.* file of the plan's folder
-        if self.run_dir.exists():
-            shutil.rmtree(self.run_dir)
-        self.run_dir.mkdir(parents=True)
+        _make_run_dir(self.run_dir, src)
         for f in src.iterdir():
             if f.is_file() and f.name.startswith(self.project + ".") and not f.name.startswith(self.project + ".io") \
                     and f.suffix not in (".rst", ".log") and ".source." not in f.name:
