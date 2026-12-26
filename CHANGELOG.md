@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.13.2 (2026-12-26)
 
 - Fixed: `initialize` deleted whatever folder `run_dir` named. With `run_dir` the plan's own folder, or a folder that
   holds it, that was the model. It now replaces only a run folder hecras-bmi made (marked `.hecras-bmi`; run folders
