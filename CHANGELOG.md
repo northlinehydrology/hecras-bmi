@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.13.3 (2026-12-27)
 
 - Windows programs run through Parallels (`RasWaterQuality.exe`, `Ras.exe`) hold up on a busy Mac. `prlctl exec` failed
   to start 66 of 80 commands there, and 10 tries weren't enough: random failures to start are now tried up to 200
