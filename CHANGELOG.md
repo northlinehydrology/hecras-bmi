@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- Windows programs run through Parallels (`RasWaterQuality.exe`, `Ras.exe`) hold up on a busy Mac. `prlctl exec` failed
+  to start 66 of 80 commands there, and 10 tries weren't enough: random failures to start are now tried up to 200
+  times (`retries`), half a second apart. A run whose connection drops partway is run again from its beginning, up to
+  3 times (`reruns`), and one cut off while its files were being copied back is reported.
+- Fixed: a program that failed within 3 seconds was run up to 10 times. Its own exit code now comes back the first
+  time.
+- With the VM off, the error says so and gives Parallels' message; it was blank.
+
 ## 0.13.2 (2026-12-26)
 
 - Fixed: `initialize` deleted whatever folder `run_dir` named. With `run_dir` the plan's own folder, or a folder that

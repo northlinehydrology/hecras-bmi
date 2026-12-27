@@ -542,7 +542,7 @@ class WqEngine:
 
     def __init__(self, exe: str = DEFAULT_EXE, runner: str = "auto", vm: str = "Windows 11",
                  share_host: str | os.PathLike | None = None, share_guest: str = r"\\psf\Home",
-                 guest_dir: str = r"C:\hecras-bmi-wq", retries: int = 10):
+                 guest_dir: str = r"C:\hecras-bmi-wq", retries: int = 200):
         try:
             self.host = WindowsHost(runner, vm, share_host, share_guest, guest_dir, retries)
         except GuestError as e:
