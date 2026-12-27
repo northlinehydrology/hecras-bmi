@@ -575,6 +575,7 @@ Saline-Raisin study's plan 01 (60 s steps, the dewatering's lateral 18247 to 180
 
 - Water quality needs Windows: natively, or a Parallels VM from macOS (`prlctl`). Each window starts the engine
   once; in the VM on an Apple silicon Mac under x64 emulation that is seconds to tens of seconds.
+  Parallels fails to start commands, or drops them partway, when the Mac is busy; those are tried again (`windows.py`).
 - SI-unit `.bc##` files only, for now. 1D only: a plan with 2D areas is refused (above).
 - **The engine's cell length** is its cross section's `ZSTRT`, not the reach length (above, "Cell length"): its
   volumes and surface areas are scaled by that ratio in every cell. By default the wrapper runs HEC-RAS's files as
